@@ -51,10 +51,11 @@ fun SailaBottomNav(selected: SailaTab, onSelect: (SailaTab) -> Unit, modifier: M
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        NavButton(R.drawable.ic_saila_home, stringResource(R.string.saila_home), selected == SailaTab.Home) { onSelect(SailaTab.Home) }
-        NavButton(R.drawable.ic_saila_globe, stringResource(R.string.saila_servers), selected == SailaTab.Servers) { onSelect(SailaTab.Servers) }
-        NavButton(R.drawable.ic_settings_24dp, stringResource(R.string.title_settings), selected == SailaTab.Settings) { onSelect(SailaTab.Settings) }
-        NavButton(R.drawable.ic_menu_24dp, stringResource(R.string.acc_open_menu), selected == SailaTab.Menu) { onSelect(SailaTab.Menu) }
+        // Iconoir icons, the same as the Windows bar (0.1.9-b1).
+        NavButton(R.drawable.ic_iconoir_home, stringResource(R.string.saila_home), selected == SailaTab.Home) { onSelect(SailaTab.Home) }
+        NavButton(R.drawable.ic_iconoir_server, stringResource(R.string.saila_servers), selected == SailaTab.Servers) { onSelect(SailaTab.Servers) }
+        NavButton(R.drawable.ic_iconoir_settings, stringResource(R.string.title_settings), selected == SailaTab.Settings) { onSelect(SailaTab.Settings) }
+        NavButton(R.drawable.ic_iconoir_more, stringResource(R.string.acc_open_menu), selected == SailaTab.Menu) { onSelect(SailaTab.Menu) }
     }
 }
 
@@ -63,7 +64,7 @@ private fun NavButton(iconRes: Int, label: String, selected: Boolean, onClick: (
     val accent = MaterialTheme.colorScheme.primary
     Box(
         Modifier
-            .size(54.dp)
+            .size(58.dp)
             .clip(CircleShape)
             .then(
                 if (selected) Modifier.background(Brush.linearGradient(listOf(accent, lerp(accent, Color.Black, 0.22f))))
@@ -75,7 +76,7 @@ private fun NavButton(iconRes: Int, label: String, selected: Boolean, onClick: (
         Icon(
             painterResource(iconRes), label,
             tint = if (selected) Color.White else MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.size(22.dp)
+            modifier = Modifier.size(26.dp)
         )
     }
 }

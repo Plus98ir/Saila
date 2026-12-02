@@ -60,6 +60,8 @@ object AppConfig {
     const val PREF_UI_MODE_NIGHT = "pref_ui_mode_night"
     const val PREF_DYNAMIC_COLOR = "pref_dynamic_color"
     const val PREF_ACCENT_COLOR = "pref_saila_accent_color"
+    /** #RRGGBB of the "Custom" accent (any colour the user picked). */
+    const val PREF_ACCENT_CUSTOM = "pref_saila_accent_custom"
     const val PREF_AUTO_SWITCH = "pref_saila_auto_switch"
     const val PREF_THEME_STYLE = "pref_saila_theme_style"
     const val PREF_RESERVE_SERVER = "pref_saila_reserve_server"

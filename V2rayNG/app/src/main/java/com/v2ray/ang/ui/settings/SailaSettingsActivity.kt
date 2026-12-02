@@ -20,6 +20,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -349,6 +355,8 @@ fun SailaSettingsScreen(
 @Composable
 private fun AccentPicker(selected: SailaAccent, onSelect: (SailaAccent) -> Unit) {
     val dark = LocalDarkTheme.current
+    var showCustom by remember { mutableStateOf(false) }
+    val custom by ThemeManager.customAccent.collectAsState()
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -357,9 +365,10 @@ private fun AccentPicker(selected: SailaAccent, onSelect: (SailaAccent) -> Unit)
     ) {
         SailaAccent.entries.forEach { accent ->
             val isSelected = accent == selected
+            val isCustom = accent == SailaAccent.Custom
             Box(
                 modifier = Modifier
-                    .size(40.dp)
+                    .size(36.dp)
                     .clip(CircleShape)
                     .border(
                         BorderStroke(
@@ -370,10 +379,87 @@ private fun AccentPicker(selected: SailaAccent, onSelect: (SailaAccent) -> Unit)
                     )
                     .padding(if (isSelected) 5.dp else 0.dp)
                     .clip(CircleShape)
-                    .background(accent.color(dark))
-                    .clickable { onSelect(accent) },
+                    .then(
+                        when {
+                            isCustom && isSelected -> Modifier.background(custom)
+                            isCustom -> Modifier.background(Brush.sweepGradient(RAINBOW))
+                            else -> Modifier.background(accent.color(dark))
+                        }
+                    )
+                    .clickable { if (isCustom) showCustom = true else onSelect(accent) },
                 contentAlignment = Alignment.Center
-            ) {}
+            ) {
+                if (isCustom && !isSelected) {
+                    Text("+", color = Color.White, fontWeight = FontWeight.Bold)
+                }
+            }
         }
     }
+    if (showCustom) {
+        CustomAccentDialog(current = custom, onDismiss = { showCustom = false }) {
+            showCustom = false
+            ThemeManager.setCustomAccent(it)
+        }
+    }
+}
+
+private val RAINBOW = listOf(
+    Color(0xFFEF4444), Color(0xFFEAB308), Color(0xFF22C55E), Color(0xFF3B82F6), Color(0xFFA855F7), Color(0xFFEF4444)
+)
+
+private val CUSTOM_PALETTE = listOf(
+    0xFFDC2626, 0xFFB91C1C, 0xFFF43F5E, 0xFFE11D48, 0xFFD946EF, 0xFF8B5CF6, 0xFF6366F1, 0xFF0EA5E9,
+    0xFF06B6D4, 0xFF14B8A6, 0xFF10B981, 0xFF84CC16, 0xFFFACC15, 0xFFF59E0B, 0xFFEA580C, 0xFFFFFFFF
+).map { Color(it) }
+
+/** Any colour: one of 16, or typed as #RRGGBB (Windows has the same, 0.1.9-b1). */
+@Composable
+private fun CustomAccentDialog(current: Color, onDismiss: () -> Unit, onPick: (Color) -> Unit) {
+    var hex by remember { mutableStateOf("#%06X".format((current.value shr 32).toInt() and 0xFFFFFF)) }
+    val valid = Regex("^#?[0-9A-Fa-f]{6}$").matches(hex.trim())
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.saila_accent_custom)) },
+        text = {
+            Column {
+                CUSTOM_PALETTE.chunked(8).forEach { row ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        row.forEach { c ->
+                            Box(
+                                Modifier
+                                    .padding(vertical = 4.dp)
+                                    .size(28.dp)
+                                    .clip(CircleShape)
+                                    .background(c)
+                                    .clickable { onPick(c) }
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                OutlinedTextField(
+                    value = hex,
+                    onValueChange = { hex = it.take(7) },
+                    singleLine = true,
+                    label = { Text("#RRGGBB") },
+                    leadingIcon = {
+                        Box(
+                            Modifier
+                                .size(20.dp)
+                                .clip(CircleShape)
+                                .background(if (valid) ThemeManager.parseHex(hex) else Color.Transparent)
+                        )
+                    }
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = valid, onClick = { onPick(ThemeManager.parseHex(hex)) }) {
+                Text(stringResource(android.R.string.ok))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(android.R.string.cancel)) }
+        }
+    )
 }

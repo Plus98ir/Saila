@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
@@ -45,6 +46,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -197,17 +199,35 @@ private fun ServerListPage(
     onMoveServer: (Int, Int) -> Unit,
     contentPadding: PaddingValues
 ) {
+    // Saila: servers that answered (or were not tested yet) first, failed ones after a header.
+    // The stored order is untouched; a drag is mapped back to it by server GUID.
+    val failedCount = rows.count { it.testDelayMillis < 0L }
+    val entries: List<Any> = if (failedCount == 0) rows else buildList {
+        val ok = rows.filter { it.testDelayMillis >= 0L }
+        if (ok.isNotEmpty()) {
+            add(HEADER_WORKING)
+            addAll(ok)
+        }
+        add(HEADER_FAILED)
+        addAll(rows.filter { it.testDelayMillis < 0L })
+    }
+    val entryKeys = entries.map { if (it is ServerRowUiModel) it.guid else it }
+    val moveByKey: (Any, Any) -> Unit = { fromKey, toKey ->
+        val from = rows.indexOfFirst { it.guid == fromKey }
+        val to = rows.indexOfFirst { it.guid == toKey }
+        if (from >= 0 && to >= 0) onMoveServer(from, to)
+    }
     if (doubleColumnDisplay) {
         val gridState = remember(groupId) {
             lazyGridStates.getOrPut(groupId) { LazyGridState() }
         }
         val reorderableGridState = if (canReorder) {
             rememberReorderableLazyGridState(gridState) { from, to ->
-                onMoveServer(from.index, to.index)
+                moveByKey(from.key, to.key)
             }
         } else null
 
-        LocateTargetEffect(locateTarget, rows, gridState, onLocateHandled)
+        LocateTargetEffect(locateTarget, entryKeys, gridState, onLocateHandled)
 
         LazyVerticalGrid(
             columns = GridCells.Fixed(2),
@@ -217,7 +237,16 @@ private fun ServerListPage(
                 .verticalScrollbar(gridState),
             contentPadding = contentPadding
         ) {
-            itemsIndexed(items = rows, key = { _, item -> item.guid }) { _, row ->
+            itemsIndexed(
+                items = entries,
+                key = { _, item -> if (item is ServerRowUiModel) item.guid else item },
+                span = { _, item -> if (item is ServerRowUiModel) GridItemSpan(1) else GridItemSpan(maxLineSpan) }
+            ) { _, entry ->
+                if (entry !is ServerRowUiModel) {
+                    HealthHeader(entry as String, failedCount)
+                    return@itemsIndexed
+                }
+                val row = entry
                 val content: @Composable () -> Unit = {
                     ServerItemColumn(
                         row = row,
@@ -247,11 +276,11 @@ private fun ServerListPage(
         }
         val reorderableState = if (canReorder) {
             rememberReorderableLazyListState(listState) { from, to ->
-                onMoveServer(from.index, to.index)
+                moveByKey(from.key, to.key)
             }
         } else null
 
-        LocateTargetEffect(locateTarget, rows, listState, onLocateHandled)
+        LocateTargetEffect(locateTarget, entryKeys, listState, onLocateHandled)
 
         LazyColumn(
             state = listState,
@@ -260,7 +289,12 @@ private fun ServerListPage(
                 .verticalScrollbar(listState),
             contentPadding = contentPadding
         ) {
-            itemsIndexed(items = rows, key = { _, item -> item.guid }) { _, row ->
+            itemsIndexed(items = entries, key = { _, item -> if (item is ServerRowUiModel) item.guid else item }) { _, entry ->
+                if (entry !is ServerRowUiModel) {
+                    HealthHeader(entry as String, failedCount)
+                    return@itemsIndexed
+                }
+                val row = entry
                 if (canReorder && reorderableState != null) {
                     ReorderableItem(
                         reorderableState,
@@ -289,16 +323,46 @@ private fun ServerListPage(
     }
 }
 
+private const val HEADER_WORKING = "saila_header_working"
+private const val HEADER_FAILED = "saila_header_failed"
+
+/** "Working on your network" / "Not working on your network (n)" above each part of the list. */
+@Composable
+private fun HealthHeader(kind: String, failedCount: Int) {
+    val failed = kind == HEADER_FAILED
+    val color = if (failed) Color(0xFFEF4444) else Color(0xFF22C55E)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(start = 22.dp, end = 22.dp, top = 12.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            Modifier
+                .size(8.dp)
+                .clip(CircleShape)
+                .background(color)
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            if (failed) stringResource(R.string.saila_group_failed, failedCount) else stringResource(R.string.saila_group_working),
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = color
+        )
+    }
+}
+
 @Composable
 private fun LocateTargetEffect(
     target: LocateTarget?,
-    rows: List<ServerRowUiModel>,
+    keys: List<Any>,
     state: LazyListState,
     onHandled: () -> Unit,
 ) {
     if (target == null) return
-    LaunchedEffect(target, rows) {
-        val index = rows.indexOfFirst { it.guid == target.serverGuid }
+    LaunchedEffect(target, keys) {
+        val index = keys.indexOf(target.serverGuid)
         if (index < 0) return@LaunchedEffect
         state.scrollToItem(index, -state.layoutInfo.viewportSize.height / 3)
         onHandled()
@@ -308,13 +372,13 @@ private fun LocateTargetEffect(
 @Composable
 private fun LocateTargetEffect(
     target: LocateTarget?,
-    rows: List<ServerRowUiModel>,
+    keys: List<Any>,
     state: LazyGridState,
     onHandled: () -> Unit,
 ) {
     if (target == null) return
-    LaunchedEffect(target, rows) {
-        val index = rows.indexOfFirst { it.guid == target.serverGuid }
+    LaunchedEffect(target, keys) {
+        val index = keys.indexOf(target.serverGuid)
         if (index < 0) return@LaunchedEffect
         state.scrollToItem(index, -state.layoutInfo.viewportSize.height / 3)
         onHandled()
@@ -372,6 +436,7 @@ private fun ServerListItem(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = if (doubleColumnDisplay) 5.dp else 14.dp, vertical = if (doubleColumnDisplay) 4.dp else 5.dp)
+            .alpha(if (row.testDelayMillis < 0L) 0.55f else 1f)
             .glass(cardShape)
             .then(
                 if (isSelected) Modifier

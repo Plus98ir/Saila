@@ -126,16 +126,19 @@ val toastIconCircleBg = Color(0x33FFFFFF) // Semi-transparent White
 val toastTextColor = Color.White // White
 
 /** Saila accent colors, the same seven the panel offers, so app and panel match. */
+// Vivid dark-look colours, the same as Windows 0.1.9-b1 (Sadeq 2026-12-03: the pastel ones looked
+// washed out). Custom = any colour the user picked, stored in PREF_ACCENT_CUSTOM.
 enum class SailaAccent(val light: Color, val dark: Color) {
-    Blue(Color(0xFF1E6FE8), Color(0xFF7AB0FF)),
-    Purple(Color(0xFF7C3AED), Color(0xFFB79CFF)),
-    Pink(Color(0xFFDB2777), Color(0xFFFF8CC0)),
-    Red(Color(0xFFDC2626), Color(0xFFFF8A80)),
-    Orange(Color(0xFFEA6A0C), Color(0xFFFFB074)),
-    Yellow(Color(0xFFC49000), Color(0xFFFFD54F)),
-    Green(Color(0xFF16A34A), Color(0xFF6EE7A0));
+    Red(Color(0xFFDC2626), Color(0xFFEF4444)),
+    Pink(Color(0xFFDB2777), Color(0xFFEC4899)),
+    Orange(Color(0xFFEA6A0C), Color(0xFFF97316)),
+    Yellow(Color(0xFFC49000), Color(0xFFEAB308)),
+    Green(Color(0xFF16A34A), Color(0xFF22C55E)),
+    Blue(Color(0xFF1E6FE8), Color(0xFF3B82F6)),
+    Purple(Color(0xFF7C3AED), Color(0xFFA855F7)),
+    Custom(Color.Unspecified, Color.Unspecified);
 
-    fun color(isDark: Boolean) = if (isDark) dark else light
+    fun color(isDark: Boolean) = if (this == Custom) ThemeManager.customAccent.value else if (isDark) dark else light
 
     companion object {
         fun from(name: String?) = entries.firstOrNull { it.name == name } ?: Blue
@@ -218,6 +221,21 @@ object ThemeManager {
     )
     val accent: StateFlow<SailaAccent> = _accent.asStateFlow()
 
+    private val _customAccent = MutableStateFlow(parseHex(MmkvManager.decodeSettingsString(AppConfig.PREF_ACCENT_CUSTOM)))
+    val customAccent: StateFlow<Color> = _customAccent.asStateFlow()
+
+    /** Picks any colour; it becomes the "Custom" accent. */
+    fun setCustomAccent(color: Color) {
+        val argb = (color.value shr 32).toInt()
+        MmkvManager.encodeSettings(AppConfig.PREF_ACCENT_CUSTOM, "#%06X".format(argb and 0xFFFFFF))
+        _customAccent.value = color
+        setAccent(SailaAccent.Custom)
+    }
+
+    fun parseHex(hex: String?): Color =
+        hex?.trim()?.removePrefix("#")?.takeIf { it.length == 6 }?.toLongOrNull(16)
+            ?.let { Color(0xFF000000 or it) } ?: Color(0xFFEF4444)
+
     fun setAccent(accent: SailaAccent) {
         MmkvManager.encodeSettings(AppConfig.PREF_ACCENT_COLOR, accent.name)
         _accent.value = accent
@@ -265,6 +283,9 @@ fun AppTheme(
 ) {
     // Saila always uses its own accent colors (matching the panel), never the wallpaper colors.
     val accent by ThemeManager.accent.collectAsState()
+    // Read so a new custom colour recomposes the theme.
+    @Suppress("UNUSED_VARIABLE")
+    val customAccent by ThemeManager.customAccent.collectAsState()
     val style by ThemeManager.style.collectAsState()
     val colorScheme = if (darkTheme) {
         DarkColor.withAccent(accent.color(true), true)

@@ -1,5 +1,10 @@
 package com.v2ray.ang.ui.main
 
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.telephony.TelephonyManager
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
@@ -18,6 +23,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -28,10 +34,8 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.wrapContentSize
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -43,6 +47,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -53,10 +58,13 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PointMode
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
@@ -64,6 +72,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.R
+import com.v2ray.ang.core.AutoSwitchManager
 import com.v2ray.ang.dto.entities.SubscriptionUsageInfo
 import com.v2ray.ang.extension.toTrafficString
 import com.v2ray.ang.handler.CountryFlag
@@ -83,6 +92,7 @@ import kotlin.math.sin
 
 private val HealthGood = Color(0xFF22C55E)
 private val HealthBad = Color(0xFFEF4444)
+private val HealthWarn = Color(0xFFF59E0B)
 /** Second stop of the accent gradients: the same hue, a bit deeper. */
 private fun deeper(c: Color) = lerp(c, Color.Black, 0.22f)
 private const val DAY_MILLIS = 24 * 60 * 60 * 1000L
@@ -91,13 +101,14 @@ private const val DAY_MILLIS = 24 * 60 * 60 * 1000L
 private enum class Health { Unknown, Checking, Good, Bad }
 
 /**
- * Saila's home: connection status on top, a living particle orb around the connect button (with
- * the connection timer inside while connected), the current server with a big Connect/Disconnect
- * button, live upload/download, the subscription's remaining traffic/days and a floating nav bar.
+ * Saila's home (look "3", 2026-12-03): status and network on top, the living particle orb around
+ * the connect button (accent colour, timer inside while connected), three small tiles (ping,
+ * remaining traffic, days), the current server, the auto-switch line and the floating nav bar.
  */
 @Composable
-fun SailaHome(
+internal fun SailaHome(
     uiState: MainUiState,
+    rows: List<ServerRowUiModel>,
     onAction: (MainAction) -> Unit,
     onMenuClick: () -> Unit,
     onOpenServers: () -> Unit,
@@ -120,6 +131,7 @@ fun SailaHome(
         else -> Health.Unknown
     }
     val pingMs = (status as? MainStatus.ConnectionTest)?.result?.delayMillis?.takeIf { it >= 0 }
+        ?: rows.firstOrNull { it.guid == uiState.selectedGuid }?.testDelayMillis?.takeIf { !isRunning && it > 0 }
 
     // Check the connection right after connecting, then keep the shown server in sync with
     // auto-switch, which changes the selected server from the service side.
@@ -133,9 +145,30 @@ fun SailaHome(
         }
     }
 
+    // A server change while connected (auto-switch or a pick in the list) shows a short banner.
+    var lastGuid by remember { mutableStateOf(uiState.selectedGuid) }
+    var switchedTo by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(uiState.selectedGuid) {
+        val previous = lastGuid
+        lastGuid = uiState.selectedGuid
+        if (isRunning && previous != null && previous != uiState.selectedGuid && serverName != null) {
+            switchedTo = CountryFlag.stripFlag(serverName)
+            delay(6000)
+            switchedTo = null
+        }
+    }
+
     val group = uiState.groups.firstOrNull { it.id == uiState.selectedGroupId }
     val usage = group?.usageInfo ?: uiState.groups.firstNotNullOfOrNull { it.usageInfo }
-    val traffic = rememberLiveTraffic(isRunning)
+    val network = rememberNetworkName(isRunning)
+    val healthy = rows.count { it.testDelayMillis > 0L }
+    val autoSwitch = remember(isRunning, uiState.selectedGuid) { AutoSwitchManager.isEnabled() }
+    val reserveName = remember(isRunning, uiState.selectedGuid) {
+        MmkvManager.decodeSettingsString(AppConfig.PREF_RESERVE_SERVER)
+            ?.takeIf { it.isNotBlank() && it != AutoSwitchManager.RESERVE_AUTO }
+            ?.let { MmkvManager.decodeServerConfig(it)?.remarks }
+            ?.let { CountryFlag.stripFlag(it) }
+    }
 
     Surface(
         modifier = Modifier.fillMaxSize(),
@@ -152,8 +185,16 @@ fun SailaHome(
                     .padding(horizontal = 18.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                StatusHeader(isRunning = isRunning, health = health, onAction = onAction)
+                StatusHeader(
+                    isRunning = isRunning,
+                    health = health,
+                    network = network?.let { if (healthy > 0) stringResource(R.string.saila_healthy_count, it, healthy) else it },
+                    onAction = onAction
+                )
                 UpdateBanner(onOpen = onOpenUpdate)
+                AnimatedVisibility(visible = switchedTo != null) {
+                    SwitchBanner(stringResource(R.string.saila_switched_to, switchedTo.orEmpty()))
+                }
                 BoxWithConstraints(
                     Modifier
                         .weight(1f)
@@ -166,30 +207,50 @@ fun SailaHome(
                         onClick = { onAction(MainAction.ToggleService) }
                     )
                 }
+                Text(
+                    when {
+                        health == Health.Checking -> stringResource(R.string.saila_checking)
+                        health == Health.Bad -> stringResource(R.string.saila_connection_failed)
+                        isRunning -> stringResource(R.string.saila_connected)
+                        else -> stringResource(R.string.saila_tap_to_connect)
+                    },
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = when {
+                        health == Health.Checking -> HealthWarn
+                        health == Health.Bad -> HealthBad
+                        isRunning -> HealthGood
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                )
+                Spacer(Modifier.height(12.dp))
+                StatTiles(
+                    pingMs = pingMs,
+                    checking = health == Health.Checking,
+                    usage = usage,
+                    onTest = { if (isRunning) onAction(MainAction.TestCurrentServer) }
+                )
+                Spacer(Modifier.height(10.dp))
                 ServerCard(
                     serverName = serverName,
                     serverHost = serverHost,
-                    subtitle = when {
-                        health == Health.Checking -> stringResource(R.string.saila_checking)
-                        pingMs != null -> stringResource(R.string.saila_ping_ms, pingMs)
-                        health == Health.Bad -> stringResource(R.string.saila_connection_failed)
-                        else -> usage?.title ?: group?.remarks ?: stringResource(R.string.saila_current_server)
-                    },
-                    health = health,
-                    isRunning = isRunning,
+                    subtitle = profile?.let { serverProtocolDescription(it) },
+                    pingMs = pingMs,
+                    failed = health == Health.Bad,
                     onOpenServers = onOpenServers,
-                    onToggle = { onAction(MainAction.ToggleService) },
-                    onTest = { onAction(MainAction.TestCurrentServer) }
                 )
-                Spacer(Modifier.height(12.dp))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    SpeedCard(R.drawable.ic_saila_up, stringResource(R.string.saila_upload), traffic.up, Modifier.weight(1f))
-                    SpeedCard(R.drawable.ic_saila_down, stringResource(R.string.saila_download), traffic.down, Modifier.weight(1f))
-                }
-                Spacer(Modifier.height(12.dp))
-                InfoStrip(usage = usage, session = traffic.session)
+                Spacer(Modifier.height(8.dp))
+                AutoSwitchLine(
+                    text = if (autoSwitch) {
+                        stringResource(R.string.saila_auto_switch_on, reserveName ?: stringResource(R.string.saila_reserve_auto))
+                    } else {
+                        stringResource(R.string.saila_auto_switch_off)
+                    },
+                    on = autoSwitch,
+                    onClick = onOpenSettings
+                )
                 // Room for the floating nav bar.
-                Spacer(Modifier.height(96.dp))
+                Spacer(Modifier.height(92.dp))
             }
             SailaBottomNav(
                 selected = SailaTab.Home,
@@ -207,8 +268,31 @@ fun SailaHome(
     }
 }
 
+/**
+ * Name of the network the tests run on: "Wi-Fi", or the SIM operator (e.g. "Hamrah-e Aval").
+ * Read off the main thread and again whenever the connection starts or stops.
+ */
 @Composable
-private fun StatusHeader(isRunning: Boolean, health: Health, onAction: (MainAction) -> Unit) {
+private fun rememberNetworkName(isRunning: Boolean): String? {
+    val context = LocalContext.current.applicationContext
+    val wifi = stringResource(R.string.saila_wifi)
+    val name by produceState<String?>(null, isRunning) {
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+                // While the VPN runs, its capabilities carry the transports of the network under it.
+                val caps = cm.getNetworkCapabilities(cm.activeNetwork)
+                if (caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true) return@runCatching wifi
+                val tm = context.getSystemService(Context.TELEPHONY_SERVICE) as TelephonyManager
+                tm.networkOperatorName?.takeIf { it.isNotBlank() }
+            }.getOrNull()
+        }
+    }
+    return name
+}
+
+@Composable
+private fun StatusHeader(isRunning: Boolean, health: Health, network: String?, onAction: (MainAction) -> Unit) {
     var showImportMenu by remember { mutableStateOf(false) }
     val badge = when {
         health == Health.Bad -> HealthBad
@@ -232,15 +316,27 @@ private fun StatusHeader(isRunning: Boolean, health: Health, onAction: (MainActi
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(
-                stringResource(R.string.saila_status_connection),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Text(
                 stringResource(if (isRunning) R.string.saila_connected else R.string.saila_not_connected),
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold
             )
+            if (network != null) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        painterResource(R.drawable.ic_saila_signal), null,
+                        tint = if (isRunning) HealthGood else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(13.dp)
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        network,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
         }
         Box(modifier = Modifier.wrapContentSize(Alignment.TopEnd)) {
             Row(
@@ -279,6 +375,209 @@ private fun StatusHeader(isRunning: Boolean, health: Health, onAction: (MainActi
     }
 }
 
+@Composable
+private fun SwitchBanner(text: String) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(top = 10.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(HealthWarn.copy(alpha = 0.14f))
+            .border(1.dp, HealthWarn.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(painterResource(R.drawable.ic_saila_shuffle), null, tint = HealthWarn, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(10.dp))
+        Text(text, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** Ping, remaining traffic (ring) and days left, side by side. */
+@Composable
+private fun StatTiles(pingMs: Long?, checking: Boolean, usage: SubscriptionUsageInfo?, onTest: () -> Unit) {
+    val now = System.currentTimeMillis()
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(84.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        StatTile(Modifier.weight(1f).clickable(onClick = onTest)) {
+            Text(
+                when {
+                    checking -> "…"
+                    pingMs != null -> stringResource(R.string.saila_ping_ms, pingMs)
+                    else -> "—"
+                },
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = if (pingMs != null) HealthGood else MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1
+            )
+            TileLabel(stringResource(R.string.saila_ping))
+        }
+        StatTile(Modifier.weight(1f)) {
+            if (usage == null || usage.total <= 0L) {
+                Text(
+                    stringResource(R.string.saila_unlimited),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1
+                )
+                TileLabel(stringResource(R.string.saila_remaining_traffic))
+            } else {
+                val left = (usage.total - usage.used).coerceAtLeast(0L)
+                UsageRing(fraction = left.toFloat() / usage.total, size = 34.dp)
+                TileLabel(left.toTrafficString() + " " + stringResource(R.string.saila_of_total, usage.total.toTrafficString()))
+            }
+        }
+        StatTile(Modifier.weight(1f)) {
+            val expireMillis = usage?.expire?.takeIf { it > 0L }?.let { it * 1000L }
+            Text(
+                when {
+                    expireMillis == null -> stringResource(R.string.saila_unlimited)
+                    expireMillis <= now -> stringResource(R.string.saila_expired)
+                    else -> ((expireMillis - now + DAY_MILLIS - 1) / DAY_MILLIS).toString()
+                },
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = if (expireMillis != null && expireMillis <= now) HealthBad else MaterialTheme.colorScheme.onSurface,
+                maxLines = 1
+            )
+            TileLabel(stringResource(R.string.saila_days_left))
+        }
+    }
+}
+
+@Composable
+private fun StatTile(modifier: Modifier, content: @Composable () -> Unit) {
+    Column(
+        modifier
+            .fillMaxHeight()
+            .glass(RoundedCornerShape(20.dp))
+            .padding(horizontal = 6.dp, vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically)
+    ) { content() }
+}
+
+@Composable
+private fun TileLabel(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        textAlign = TextAlign.Center,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis
+    )
+}
+
+/** Share of the traffic still left, as an accent ring (turns red under 10 %). */
+@Composable
+private fun UsageRing(fraction: Float, size: Dp) {
+    val accent = MaterialTheme.colorScheme.primary
+    val track = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
+    val color = if (fraction < 0.1f) HealthBad else accent
+    Canvas(Modifier.size(size)) {
+        val stroke = this.size.minDimension * 0.13f
+        val style = Stroke(width = stroke, cap = StrokeCap.Round)
+        val inset = stroke / 2
+        val arcSize = androidx.compose.ui.geometry.Size(this.size.width - stroke, this.size.height - stroke)
+        drawArc(track, 0f, 360f, false, Offset(inset, inset), arcSize, style = style)
+        drawArc(color, -90f, 360f * fraction.coerceIn(0f, 1f), false, Offset(inset, inset), arcSize, style = style)
+    }
+}
+
+@Composable
+private fun ServerCard(
+    serverName: String?,
+    serverHost: String?,
+    subtitle: String?,
+    pingMs: Long?,
+    failed: Boolean,
+    onOpenServers: () -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .glass(RoundedCornerShape(24.dp))
+            .clickable(onClick = onOpenServers)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        ServerAvatar(remarks = serverName.orEmpty(), host = serverHost, size = 44.dp, selected = true)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                serverName?.let { CountryFlag.stripFlag(it) } ?: stringResource(R.string.saila_no_server),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                if (serverName == null) stringResource(R.string.saila_add_first) else subtitle.orEmpty(),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        val chip = when {
+            failed -> stringResource(R.string.saila_server_failed) to HealthBad
+            pingMs != null -> stringResource(R.string.saila_ping_ms, pingMs) to HealthGood
+            else -> null
+        }
+        if (chip != null) {
+            Text(
+                chip.first,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = chip.second,
+                maxLines = 1,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(chip.second.copy(alpha = 0.14f))
+                    .padding(horizontal = 9.dp, vertical = 4.dp)
+            )
+            Spacer(Modifier.width(6.dp))
+        }
+        Icon(
+            painterResource(R.drawable.ic_saila_chevron),
+            stringResource(R.string.saila_servers),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
+private fun AutoSwitchLine(text: String, on: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 6.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            painterResource(R.drawable.ic_saila_shuffle), null,
+            tint = if (on) HealthGood else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(16.dp)
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
 /** Particle orb: rings of dots bent by slow waves, turning faster while connected. */
 @Composable
 private fun Orb(size: Dp, isRunning: Boolean, onClick: () -> Unit) {
@@ -292,7 +591,8 @@ private fun Orb(size: Dp, isRunning: Boolean, onClick: () -> Unit) {
         label = "phase"
     )
     val dotColor = accent
-    val coreTop by animateColorAsState(if (isRunning) accent else lerp(accent, Color.Gray, 0.55f), tween(500), label = "core")
+    // Full accent also while disconnected, as on Windows (Sadeq 2026-12-03: the greyed red looked dull).
+    val coreTop by animateColorAsState(accent, tween(500), label = "core")
 
     Box(Modifier.size(size), contentAlignment = Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) {
@@ -378,154 +678,6 @@ private fun ConnectionTimer(fontSize: TextUnit) {
         fontWeight = FontWeight.SemiBold
     )
 }
-
-@Composable
-private fun ServerCard(
-    serverName: String?,
-    serverHost: String?,
-    subtitle: String,
-    health: Health,
-    isRunning: Boolean,
-    onOpenServers: () -> Unit,
-    onToggle: () -> Unit,
-    onTest: () -> Unit,
-) {
-    val accent = MaterialTheme.colorScheme.primary
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .glass(RoundedCornerShape(28.dp))
-            .padding(16.dp)
-    ) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(18.dp))
-                .clickable(onClick = onOpenServers),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            ServerAvatar(remarks = serverName.orEmpty(), host = serverHost, size = 48.dp, selected = true)
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    serverName?.let { CountryFlag.stripFlag(it) } ?: stringResource(R.string.saila_no_server),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    if (serverName == null) stringResource(R.string.saila_add_first) else subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = when (health) {
-                        Health.Good -> HealthGood
-                        Health.Bad -> HealthBad
-                        else -> MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.clickable(enabled = isRunning, onClick = onTest)
-                )
-            }
-            Icon(
-                painterResource(R.drawable.ic_saila_chevron),
-                stringResource(R.string.saila_servers),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        Spacer(Modifier.height(14.dp))
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(54.dp)
-                .clip(RoundedCornerShape(50))
-                .then(
-                    if (isRunning) Modifier.glass(RoundedCornerShape(50), strong = true)
-                    else Modifier.background(Brush.horizontalGradient(listOf(accent, deeper(accent))))
-                )
-                .clickable(onClick = onToggle),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                stringResource(if (isRunning) R.string.saila_disconnect else R.string.saila_connect),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = if (isRunning) MaterialTheme.colorScheme.onSurface else Color.White
-            )
-        }
-    }
-}
-
-@Composable
-private fun SpeedCard(iconRes: Int, label: String, bytesPerSec: Long, modifier: Modifier = Modifier) {
-    Row(
-        modifier
-            .glass(RoundedCornerShape(24.dp))
-            .padding(12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(
-            Modifier
-                .size(40.dp)
-                .glass(CircleShape, strong = true),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(painterResource(iconRes), null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
-        }
-        Spacer(Modifier.width(10.dp))
-        Column {
-            Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(
-                "${bytesPerSec.toTrafficString()}/s",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1
-            )
-        }
-    }
-}
-
-/** One line: this session's traffic, subscription's remaining traffic and days. */
-@Composable
-private fun InfoStrip(usage: SubscriptionUsageInfo?, session: Long) {
-    val now = System.currentTimeMillis()
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .glass(RoundedCornerShape(24.dp))
-            .padding(vertical = 12.dp),
-        horizontalArrangement = Arrangement.SpaceEvenly
-    ) {
-        InfoStat(session.toTrafficString(), stringResource(R.string.saila_session_usage), Modifier.weight(1f))
-        if (usage != null) {
-            val remaining = if (usage.total <= 0L) stringResource(R.string.saila_unlimited)
-            else (usage.total - usage.used).coerceAtLeast(0L).toTrafficString()
-            val expireMillis = usage.expire.takeIf { it > 0L }?.let { it * 1000L }
-            val days = when {
-                expireMillis == null -> stringResource(R.string.saila_unlimited)
-                expireMillis <= now -> stringResource(R.string.saila_expired)
-                else -> ((expireMillis - now + DAY_MILLIS - 1) / DAY_MILLIS).toString()
-            }
-            InfoStat(remaining, stringResource(R.string.saila_remaining_traffic), Modifier.weight(1f))
-            InfoStat(days, stringResource(R.string.saila_days_left), Modifier.weight(1f))
-        }
-    }
-}
-
-@Composable
-private fun InfoStat(value: String, label: String, modifier: Modifier = Modifier) {
-    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(
-            value,
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.primary,
-            maxLines = 1
-        )
-        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
-
 /** Asks GitHub once per app start whether a newer Saila is out and offers it. */
 @Composable
 private fun UpdateBanner(onOpen: () -> Unit) {
@@ -559,37 +711,4 @@ private fun UpdateBanner(onOpen: () -> Unit) {
         )
         Text(stringResource(R.string.saila_update_now), color = accent, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
     }
-}
-
-private class LiveTraffic(val down: Long, val up: Long, val session: Long)
-
-/**
- * Live traffic of this connection: the VPN service runs under the app's UID, so the UID's byte
- * counters are exactly what goes through the tunnel.
- */
-@Composable
-private fun rememberLiveTraffic(isRunning: Boolean): LiveTraffic {
-    var state by remember { mutableStateOf(LiveTraffic(0L, 0L, 0L)) }
-    LaunchedEffect(isRunning) {
-        state = LiveTraffic(0L, 0L, 0L)
-        if (!isRunning) return@LaunchedEffect
-        val uid = android.os.Process.myUid()
-        val startRx = android.net.TrafficStats.getUidRxBytes(uid)
-        val startTx = android.net.TrafficStats.getUidTxBytes(uid)
-        var lastRx = startRx
-        var lastTx = startTx
-        while (true) {
-            delay(1000)
-            val rx = android.net.TrafficStats.getUidRxBytes(uid)
-            val tx = android.net.TrafficStats.getUidTxBytes(uid)
-            state = LiveTraffic(
-                down = (rx - lastRx).coerceAtLeast(0L),
-                up = (tx - lastTx).coerceAtLeast(0L),
-                session = (rx - startRx + tx - startTx).coerceAtLeast(0L),
-            )
-            lastRx = rx
-            lastTx = tx
-        }
-    }
-    return state
 }

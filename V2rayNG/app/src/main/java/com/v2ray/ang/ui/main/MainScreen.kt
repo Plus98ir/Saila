@@ -186,8 +186,12 @@ fun MainScreen(
         }
     ) {
         if (!showServers) {
+            val homeGroup by remember(uiState.selectedGroupId) {
+                mainViewModel.serverGroupState(uiState.selectedGroupId)
+            }.collectAsStateWithLifecycle()
             SailaHome(
                 uiState = uiState,
+                rows = homeGroup.rows,
                 onAction = onAction,
                 onMenuClick = { scope.launch { drawerState.open() } },
                 onOpenServers = { showServers = true },

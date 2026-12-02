@@ -113,6 +113,11 @@ fun AboutScreen(
                 onClick = { Utils.openUri(context, AppConfig.UPSTREAM_XRAY_URL) }
             )
             SettingsMenuItem(
+                icon = painterResource(R.drawable.ic_source_code_24dp),
+                title = stringResource(R.string.saila_icons_iconoir),
+                onClick = { Utils.openUri(context, "https://iconoir.com") }
+            )
+            SettingsMenuItem(
                 icon = painterResource(R.drawable.ic_privacy_24dp),
                 title = stringResource(R.string.title_privacy_policy),
                 onClick = { Utils.openUri(context, AppConfig.APP_PRIVACY_POLICY) }

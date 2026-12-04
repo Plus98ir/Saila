@@ -546,10 +546,10 @@ object AngConfigManager {
                 return SubscriptionUpdateResult(failureCount = 1)
             }
 
-            val tests = MmkvManager.snapshotServerTests(it.guid)
+            // Saila: the update stores every server again under a new GUID with no ping, so the list
+            // shows the subscription's own order until the user tests again (Sadeq, 2026-12-04).
             val count = parseConfigViaSub(configText, it.guid, false) +
                 importJsonOnlyProtocols(url, it.guid, userAgent, requestHeaders)
-            MmkvManager.restoreServerTests(it.guid, tests)
             if (count > 0) {
                 it.subscription.lastUpdated = System.currentTimeMillis()
                 // Replaced on every successful update so the box disappears if the panel stops sending the headers.

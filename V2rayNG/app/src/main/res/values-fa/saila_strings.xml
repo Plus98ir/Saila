@@ -80,8 +80,6 @@
     <string name="saila_healthy_count">%1$s · %2$d سالم</string>
     <string name="saila_wifi">وای‌فای</string>
     <string name="saila_of_total">از %s</string>
-    <string name="saila_group_working">روی شبکهٔ شما کار می‌کنند</string>
-    <string name="saila_group_failed">روی شبکهٔ شما کار نمی‌کنند (%d)</string>
     <string name="saila_server_failed">پاسخ نداد</string>
     <string name="saila_accent_custom">رنگ دلخواه</string>
     <string name="saila_icons_iconoir">آیکن‌ها: Iconoir (MIT)</string>

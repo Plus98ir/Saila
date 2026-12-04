@@ -80,8 +80,6 @@
     <string name="saila_healthy_count">%1$s · %2$d working</string>
     <string name="saila_wifi">Wi-Fi</string>
     <string name="saila_of_total">of %s</string>
-    <string name="saila_group_working">Working on your network</string>
-    <string name="saila_group_failed">Not working on your network (%d)</string>
     <string name="saila_server_failed">No response</string>
     <string name="saila_accent_custom">Custom colour</string>
     <string name="saila_icons_iconoir">Icons: Iconoir (MIT)</string>

@@ -27,13 +27,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.pager.PagerState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -199,19 +197,9 @@ private fun ServerListPage(
     onMoveServer: (Int, Int) -> Unit,
     contentPadding: PaddingValues
 ) {
-    // Saila: servers that answered (or were not tested yet) first, failed ones after a header.
-    // The stored order is untouched; a drag is mapped back to it by server GUID.
-    val failedCount = rows.count { it.testDelayMillis < 0L }
-    val entries: List<Any> = if (failedCount == 0) rows else buildList {
-        val ok = rows.filter { it.testDelayMillis >= 0L }
-        if (ok.isNotEmpty()) {
-            add(HEADER_WORKING)
-            addAll(ok)
-        }
-        add(HEADER_FAILED)
-        addAll(rows.filter { it.testDelayMillis < 0L })
-    }
-    val entryKeys = entries.map { if (it is ServerRowUiModel) it.guid else it }
+    // Saila: rows in the stored order (no "not working" section: sorting by ping already puts
+    // failed servers last). A drag is mapped back to the stored order by server GUID.
+    val entryKeys = rows.map { it.guid }
     val moveByKey: (Any, Any) -> Unit = { fromKey, toKey ->
         val from = rows.indexOfFirst { it.guid == fromKey }
         val to = rows.indexOfFirst { it.guid == toKey }
@@ -238,15 +226,9 @@ private fun ServerListPage(
             contentPadding = contentPadding
         ) {
             itemsIndexed(
-                items = entries,
-                key = { _, item -> if (item is ServerRowUiModel) item.guid else item },
-                span = { _, item -> if (item is ServerRowUiModel) GridItemSpan(1) else GridItemSpan(maxLineSpan) }
-            ) { _, entry ->
-                if (entry !is ServerRowUiModel) {
-                    HealthHeader(entry as String, failedCount)
-                    return@itemsIndexed
-                }
-                val row = entry
+                items = rows,
+                key = { _, item -> item.guid }
+            ) { _, row ->
                 val content: @Composable () -> Unit = {
                     ServerItemColumn(
                         row = row,
@@ -289,12 +271,7 @@ private fun ServerListPage(
                 .verticalScrollbar(listState),
             contentPadding = contentPadding
         ) {
-            itemsIndexed(items = entries, key = { _, item -> if (item is ServerRowUiModel) item.guid else item }) { _, entry ->
-                if (entry !is ServerRowUiModel) {
-                    HealthHeader(entry as String, failedCount)
-                    return@itemsIndexed
-                }
-                val row = entry
+            itemsIndexed(items = rows, key = { _, item -> item.guid }) { _, row ->
                 if (canReorder && reorderableState != null) {
                     ReorderableItem(
                         reorderableState,
@@ -320,36 +297,6 @@ private fun ServerListPage(
                 }
             }
         }
-    }
-}
-
-private const val HEADER_WORKING = "saila_header_working"
-private const val HEADER_FAILED = "saila_header_failed"
-
-/** "Working on your network" / "Not working on your network (n)" above each part of the list. */
-@Composable
-private fun HealthHeader(kind: String, failedCount: Int) {
-    val failed = kind == HEADER_FAILED
-    val color = if (failed) Color(0xFFEF4444) else Color(0xFF22C55E)
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .padding(start = 22.dp, end = 22.dp, top = 12.dp, bottom = 4.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(
-            Modifier
-                .size(8.dp)
-                .clip(CircleShape)
-                .background(color)
-        )
-        Spacer(Modifier.width(8.dp))
-        Text(
-            if (failed) stringResource(R.string.saila_group_failed, failedCount) else stringResource(R.string.saila_group_working),
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.SemiBold,
-            color = color
-        )
     }
 }
 

@@ -49,6 +49,7 @@ import com.v2ray.ang.AppConfig
 import com.v2ray.ang.R
 import com.v2ray.ang.handler.AppLocaleManager
 import com.v2ray.ang.handler.MmkvManager
+import com.v2ray.ang.handler.SailaReporter
 import com.v2ray.ang.ui.base.BaseComponentActivity
 import com.v2ray.ang.ui.compose.AppTopBar
 import com.v2ray.ang.ui.compose.LocalDarkTheme
@@ -144,6 +145,7 @@ fun SailaSettingsScreen(
     var autoSwitch by remember {
         mutableStateOf(MmkvManager.decodeSettingsBool(AppConfig.PREF_AUTO_SWITCH, true))
     }
+    var reports by remember { mutableStateOf(SailaReporter.isEnabled()) }
     var language by remember {
         mutableStateOf(MmkvManager.decodeSettingsString(AppConfig.PREF_LANGUAGE, "auto") ?: "auto")
     }
@@ -171,6 +173,16 @@ fun SailaSettingsScreen(
                 onCheckedChange = {
                     autoSwitch = it
                     MmkvManager.encodeSettings(AppConfig.PREF_AUTO_SWITCH, it)
+                }
+            )
+
+            SettingsSwitchItem(
+                title = stringResource(R.string.saila_reports),
+                summary = stringResource(R.string.saila_reports_summary),
+                checked = reports,
+                onCheckedChange = {
+                    reports = it
+                    SailaReporter.setEnabled(context, it)
                 }
             )
 

@@ -4,6 +4,7 @@ import android.app.Service
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.R
 import com.v2ray.ang.handler.MmkvManager
+import com.v2ray.ang.handler.SailaReporter
 import com.v2ray.ang.handler.SettingsManager
 import com.v2ray.ang.util.LogUtil
 import kotlinx.coroutines.CoroutineScope
@@ -57,8 +58,12 @@ object AutoSwitchManager {
                     failures = 0
                     continue
                 }
-                val ok = CoreServiceManager.measureCurrentDelay() >= 0
+                val delay = CoreServiceManager.measureCurrentDelay()
+                val ok = delay >= 0
                 failures = if (ok) 0 else failures + 1
+                if (ok) MmkvManager.getSelectServer()?.let {
+                    SailaReporter.recordRound(service, listOf(it to delay.coerceAtLeast(1L)), background = true)
+                }
 
                 // Keep the automatic reserve fresh while the connection is fine.
                 if (ok && manualReserve() == null && tick++ % RESERVE_REFRESH_TICKS == 0) {
@@ -72,6 +77,8 @@ object AutoSwitchManager {
                 val best = reserve?.takeIf { it != current && testServer(service, it) >= 0 }
                     ?: findHealthyServer(service)
                     ?: continue
+                // Another server works, so the internet is up and the current one really failed.
+                current?.let { SailaReporter.recordRound(service, listOf(it to -1L), background = true, internetProven = true) }
                 if (!isActive || !CoreServiceManager.isRunning()) break
                 autoReserve = null
                 tick = 0
@@ -120,6 +127,7 @@ object AutoSwitchManager {
                 }
             }.awaitAll()
         }
+        SailaReporter.recordRound(service, results.map { (guid, delay) -> guid to if (delay >= 0) delay.coerceAtLeast(1L) else -1L }, background = true)
         return results.filter { it.second >= 0 }.minByOrNull { it.second }?.first
     }
 }

@@ -63,7 +63,6 @@ object AppConfig {
     /** #RRGGBB of the "Custom" accent (any colour the user picked). */
     const val PREF_ACCENT_CUSTOM = "pref_saila_accent_custom"
     const val PREF_AUTO_SWITCH = "pref_saila_auto_switch"
-    const val PREF_SAILA_REPORTS = "pref_saila_reports"
     const val PREF_THEME_STYLE = "pref_saila_theme_style"
     const val PREF_RESERVE_SERVER = "pref_saila_reserve_server"
     const val PREF_IRAN_APPS_DIRECT = "pref_saila_iran_apps_direct"

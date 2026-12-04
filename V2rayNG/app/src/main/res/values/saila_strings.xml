@@ -3,8 +3,6 @@
     <string name="saila_settings_connection">Connection</string>
     <string name="saila_auto_switch">Auto-switch</string>
     <string name="saila_auto_switch_summary">When the current server stops working, switch to a working one by itself</string>
-    <string name="saila_reports">Send network reports</string>
-    <string name="saila_reports_summary">Tell your provider which servers work on your operator (operator name and test results only; no IP, no account data)</string>
     <string name="saila_settings_appearance">Appearance</string>
     <string name="saila_theme_system">System</string>
     <string name="saila_theme_light">Light</string>

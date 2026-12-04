@@ -3,8 +3,6 @@
     <string name="saila_settings_connection">اتصال</string>
     <string name="saila_auto_switch">سوییچ خودکار</string>
     <string name="saila_auto_switch_summary">اگر سرور فعلی از کار افتاد، خودکار به یک سرور سالم وصل شود</string>
-    <string name="saila_reports">ارسال گزارش شبکه</string>
-    <string name="saila_reports_summary">به فروشنده بگو کدام سرورها روی اپراتور تو کار می‌کنند (فقط نام اپراتور و نتیجه‌ی تست؛ بدون IP و اطلاعات حساب)</string>
     <string name="saila_settings_appearance">ظاهر</string>
     <string name="saila_theme_system">سیستم</string>
     <string name="saila_theme_light">روشن</string>

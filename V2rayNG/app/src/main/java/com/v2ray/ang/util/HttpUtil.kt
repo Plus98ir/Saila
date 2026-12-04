@@ -7,10 +7,8 @@ import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.dto.UrlContentRequest
 import okhttp3.Credentials
 import okhttp3.Headers
-import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.File
 import java.io.IOException
 import java.net.IDN
@@ -278,23 +276,6 @@ object HttpUtil {
                 }
             }
         }
-    }
-
-    /**
-     * POSTs a JSON body and returns the HTTP status, or -1 when no response came back.
-     * httpPort 0 goes direct; otherwise through the local HTTP proxy.
-     */
-    fun postJson(url: String, json: String, timeout: Int, httpPort: Int = 0): Int = try {
-        val client = buildOkHttpClient(timeout, httpPort, null, null, followRedirects = false)
-        val request = Request.Builder()
-            .url(url)
-            .header("User-Agent", "Saila/${BuildConfig.VERSION_NAME}")
-            .post(json.toRequestBody("application/json".toMediaType()))
-            .build()
-        client.newCall(request).execute().use { it.code }
-    } catch (e: Exception) {
-        LogUtil.w(AppConfig.TAG, "postJson failed (proxy port $httpPort): ${e.javaClass.simpleName}")
-        -1
     }
 
     fun downloadToFile(

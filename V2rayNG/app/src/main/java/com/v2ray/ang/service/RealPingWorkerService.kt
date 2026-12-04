@@ -8,7 +8,6 @@ import com.v2ray.ang.enums.EConfigType
 import com.v2ray.ang.extension.isComplexType
 import com.v2ray.ang.extension.isNotNullEmpty
 import com.v2ray.ang.handler.MmkvManager
-import com.v2ray.ang.handler.SailaReporter
 import com.v2ray.ang.handler.SettingsManager
 import com.v2ray.ang.handler.SpeedtestManager
 import kotlinx.coroutines.CancellationException
@@ -21,7 +20,6 @@ import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -55,7 +53,6 @@ class RealPingWorkerService(
     private val dispatcher = Executors.newFixedThreadPool(if (onlyTcp) concurrency * 2 else concurrency).asCoroutineDispatcher()
     private val scope = CoroutineScope(job + dispatcher + CoroutineName("RealPingBatchWorker"))
 
-    private val results = ConcurrentHashMap<String, Long>()
     private val runningCount = AtomicInteger(0)
     private val totalCount = AtomicInteger(0)
 
@@ -67,7 +64,6 @@ class RealPingWorkerService(
                 try {
                     val result = if (onlyTcp) startTcping(guid) else startRealPing(guid)
                     if (scope.isActive) {
-                        results[guid] = result
                         onEvent(RealPingEvent.Result(guid, result))
                     }
                 } catch (_: Throwable) {
@@ -86,8 +82,6 @@ class RealPingWorkerService(
             try {
                 joinAll(*jobs.toTypedArray())
                 if (isActive) {
-                    // A TCP ping does not show that a config works, so only real pings are reported.
-                    if (!onlyTcp) SailaReporter.recordRound(context, results.toList())
                     onEvent(RealPingEvent.Finish("0"))
                 }
             } catch (_: CancellationException) {

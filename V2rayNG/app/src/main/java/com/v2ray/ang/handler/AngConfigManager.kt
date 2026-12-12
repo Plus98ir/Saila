@@ -183,22 +183,26 @@ object AngConfigManager {
      * @param append Whether to append the configurations.
      * @return A pair containing the number of configurations and subscriptions imported.
      */
-    fun importBatchConfig(server: String?, subid: String, append: Boolean): Pair<Int, Int> {
+    fun importBatchConfig(server: String?, subid: String, append: Boolean, manual: Boolean = false): Pair<Int, Int> {
         return try {
-            var count = parseBatchConfig(Utils.decode(server), subid, append)
-            if (count <= 0) {
-                count = parseBatchConfig(server, subid, append)
-            }
-            if (count <= 0) {
-                count = parseCustomConfigServer(server, subid, append)
-            }
+            // Saila: configs the user adds by hand are flagged while they are parsed, so a
+            // subscription update that runs at the same time never gets the flag (it kept them forever).
+            val profiles = parseProfiles(server, subid)
+            if (manual) profiles.forEach { it.profile.sailaManual = true }
+            if (profiles.isNotEmpty()) commitProfiles(profiles, subid, append)
+            val count = profiles.size
 
+            val subsBefore = MmkvManager.decodeSubsList().toHashSet()
             var countSub = parseBatchSubscription(server)
             if (countSub <= 0) {
                 countSub = parseBatchSubscription(Utils.decode(server))
             }
             if (countSub > 0) {
-                updateConfigViaSubAll()
+                // Saila: only the subscriptions just added are fetched; updating all of them gave
+                // every other group new server ids and so wiped their pings.
+                MmkvManager.decodeSubscriptions()
+                    .filter { it.guid !in subsBefore }
+                    .forEach { updateConfigViaSub(it) }
             }
 
             count to countSub
@@ -240,13 +244,12 @@ object AngConfigManager {
      *
      * @param servers The servers string.
      * @param subid The subscription ID.
-     * @param append Whether to append the configurations.
-     * @return The number of configurations parsed.
+     * @return The parsed profiles; nothing is saved.
      */
-    private fun parseBatchConfig(servers: String?, subid: String, append: Boolean): Int {
+    private fun parseBatchConfig(servers: String?, subid: String): List<ParsedProfile> {
         try {
             if (servers == null) {
-                return 0
+                return emptyList()
             }
             val subItem = MmkvManager.decodeSubscription(subid)
 
@@ -269,24 +272,22 @@ object AngConfigManager {
                 }
 
             val v2raynConfigs = V2rayNFmt.parse(v2raynLines, subid)
-            val allConfigs = v2raynConfigs + configs
-
-            if (allConfigs.isNotEmpty()) {
-                commitProfiles(
-                    configs = allConfigs.map(::ParsedProfile),
-                    subid = subid,
-                    append = append,
-                )
-            }
-
-            return allConfigs.size
-        } catch (e: ProfileStorageException) {
-            throw e
+            return (v2raynConfigs + configs).map(::ParsedProfile)
         } catch (e: Exception) {
             LogUtil.e(AppConfig.TAG, "Failed to parse batch config", e)
         }
-        return 0
+        return emptyList()
     }
+
+    /**
+     * Saila: parses a batch the way an import or a subscription update reads it (base64 share links,
+     * plain share links, then a custom JSON or WireGuard config). Nothing is saved, so the caller
+     * stores everything of one update in a single write.
+     */
+    private fun parseProfiles(server: String?, subid: String): List<ParsedProfile> =
+        parseBatchConfig(Utils.decode(server), subid).ifEmpty {
+            parseBatchConfig(server, subid).ifEmpty { parseCustomConfigServer(server, subid) }
+        }
 
     /**
      * Commits parsed profiles before removing the profiles they replace.
@@ -322,12 +323,11 @@ object AngConfigManager {
      *
      * @param server The server string.
      * @param subid The subscription ID.
-     * @param append Whether to append the configurations.
-     * @return The number of configurations parsed.
+     * @return The parsed profiles; nothing is saved.
      */
-    private fun parseCustomConfigServer(server: String?, subid: String, append: Boolean): Int {
+    private fun parseCustomConfigServer(server: String?, subid: String): List<ParsedProfile> {
         if (server == null) {
-            return 0
+            return emptyList()
         }
         if (server.contains("inbounds")
             && server.contains("outbounds")
@@ -338,7 +338,7 @@ object AngConfigManager {
                     JsonUtil.fromJson(server, Array<Any>::class.java) ?: arrayOf()
 
                 if (serverList.isNotEmpty()) {
-                    val configs = serverList.reversed().map { srv ->
+                    return serverList.reversed().map { srv ->
                         val config = CustomFmt.parse(JsonUtil.toJson(srv))
                         config.subscriptionId = subid
                         config.description = generateDescription(config)
@@ -347,11 +347,7 @@ object AngConfigManager {
                             rawConfig = JsonUtil.toJsonPretty(srv) ?: "",
                         )
                     }
-                    commitProfiles(configs, subid, append)
-                    return configs.size
                 }
-            } catch (e: ProfileStorageException) {
-                throw e
             } catch (e: Exception) {
                 LogUtil.e(AppConfig.TAG, "Failed to parse custom config server JSON array", e)
             }
@@ -361,37 +357,23 @@ object AngConfigManager {
                 val config = CustomFmt.parse(server)
                 config.subscriptionId = subid
                 config.description = generateDescription(config)
-                commitProfiles(
-                    configs = listOf(ParsedProfile(config, server)),
-                    subid = subid,
-                    append = append,
-                )
-                return 1
-            } catch (e: ProfileStorageException) {
-                throw e
+                return listOf(ParsedProfile(config, server))
             } catch (e: Exception) {
                 LogUtil.e(AppConfig.TAG, "Failed to parse custom config server as single config", e)
             }
-            return 0
+            return emptyList()
         } else if (server.startsWith("[Interface]") && server.contains("[Peer]")) {
             try {
                 val config = WireguardFmt.parseWireguardConfFile(server)
                 config.subscriptionId = subid
                 config.description = generateDescription(config)
-                commitProfiles(
-                    configs = listOf(ParsedProfile(config, server)),
-                    subid = subid,
-                    append = append,
-                )
-                return 1
-            } catch (e: ProfileStorageException) {
-                throw e
+                return listOf(ParsedProfile(config, server))
             } catch (e: Exception) {
                 LogUtil.e(AppConfig.TAG, "Failed to parse WireGuard config file", e)
             }
-            return 0
+            return emptyList()
         } else {
-            return 0
+            return emptyList()
         }
     }
 
@@ -548,8 +530,15 @@ object AngConfigManager {
 
             // Saila: the update stores every server again under a new GUID with no ping, so the list
             // shows the subscription's own order until the user tests again (Sadeq, 2026-12-04).
-            val count = parseConfigViaSub(configText, it.guid, false) +
-                importJsonOnlyProtocols(url, it.guid, userAgent, requestHeaders)
+            // The share links and the JSON-only configs are saved in one replacing write: saved in
+            // two steps (the second one appending), two updates running at once doubled configs.
+            val linkProfiles = parseProfiles(configText, it.guid)
+            if (linkProfiles.isEmpty()) {
+                return SubscriptionUpdateResult(failureCount = 1)
+            }
+            val profiles = linkProfiles + jsonOnlyProtocols(url, it.guid, userAgent, requestHeaders)
+            commitProfiles(profiles, it.guid, append = false)
+            val count = profiles.size
             if (count > 0) {
                 it.subscription.lastUpdated = System.currentTimeMillis()
                 // Replaced on every successful update so the box disappears if the panel stops sending the headers.
@@ -612,39 +601,20 @@ object AngConfigManager {
     }
 
     /**
-     * Parses the configuration via a subscription.
-     *
-     * @param server The server string.
-     * @param subid The subscription ID.
-     * @param append Whether to append the configurations.
-     * @return The number of configurations parsed.
-     */
-    private fun parseConfigViaSub(server: String?, subid: String, append: Boolean): Int {
-        var count = parseBatchConfig(Utils.decode(server), subid, append)
-        if (count <= 0) {
-            count = parseBatchConfig(server, subid, append)
-        }
-        if (count <= 0) {
-            count = parseCustomConfigServer(server, subid, append)
-        }
-        return count
-    }
-
-    /**
      * Saila: MASQUE and XDRIVE have no share link, so a 3X-UI panel offers them only in its JSON
      * subscription. Its address comes from the panel's subscription page ("subJsonUrl", works with
      * custom paths), else /json/ in place of /sub/. Only those configs are added, so the user keeps
-     * one subscription link.
+     * one subscription link. Nothing is saved here; the update stores them with the share links.
      */
-    private fun importJsonOnlyProtocols(
+    private fun jsonOnlyProtocols(
         url: String,
         subid: String,
         userAgent: String?,
         requestHeaders: String?,
-    ): Int {
+    ): List<ParsedProfile> {
         val jsonUrl = findJsonSubUrl(url)
             ?: url.takeIf { it.contains("/sub/") }?.replaceFirst("/sub/", "/json/")
-            ?: return 0
+            ?: return emptyList()
         return try {
             val text = HttpUtil.getUrlContentWithUserAgent(
                 UrlContentRequest(
@@ -654,7 +624,7 @@ object AngConfigManager {
                     timeout = 15000,
                 )
             )
-            val all = com.google.gson.JsonParser.parseString(text).takeIf { it.isJsonArray }?.asJsonArray ?: return 0
+            val all = com.google.gson.JsonParser.parseString(text).takeIf { it.isJsonArray }?.asJsonArray ?: return emptyList()
             val wanted = com.google.gson.JsonArray()
             all.filter { el ->
                 val outbounds = el.takeIf { it.isJsonObject }?.asJsonObject?.getAsJsonArray("outbounds") ?: return@filter false
@@ -664,10 +634,10 @@ object AngConfigManager {
                         ob.getAsJsonObject("streamSettings")?.get("network")?.asString == "xdrive"
                 }
             }.forEach { wanted.add(it) }
-            if (wanted.isEmpty) 0 else parseCustomConfigServer(wanted.toString(), subid, true)
+            if (wanted.isEmpty) emptyList() else parseCustomConfigServer(wanted.toString(), subid)
         } catch (e: Exception) {
             LogUtil.w(AppConfig.TAG, "Saila: JSON-only protocols not imported: ${e.message}")
-            0
+            emptyList()
         }
     }
 

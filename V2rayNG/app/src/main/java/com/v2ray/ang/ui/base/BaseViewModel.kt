@@ -10,6 +10,7 @@ import com.v2ray.ang.extension.toastError
 import com.v2ray.ang.extension.toastSuccess
 import com.v2ray.ang.handler.AppLocaleManager
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -114,8 +115,10 @@ abstract class BaseViewModel(application: Application) : AndroidViewModel(applic
 
     /**
      * Helper method: execute task in coroutine and automatically manage isLoading state.
+     *
+     * @return The launched job, so a caller can refuse to start the same task twice.
      */
-    protected fun launchLoading(block: suspend CoroutineScope.() -> Unit) {
+    protected fun launchLoading(block: suspend CoroutineScope.() -> Unit): Job =
         viewModelScope.launch {
             _isLoading.value = true
             try {
@@ -124,5 +127,4 @@ abstract class BaseViewModel(application: Application) : AndroidViewModel(applic
                 _isLoading.value = false
             }
         }
-    }
 }

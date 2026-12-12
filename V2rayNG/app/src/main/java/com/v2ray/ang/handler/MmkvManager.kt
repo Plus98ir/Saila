@@ -350,9 +350,13 @@ object MmkvManager {
             val serverList = if (append) {
                 decodeServerList(subscriptionId)
             } else {
-                replacedServers.filter { guid ->
-                    decodeServerConfig(guid)?.let { it.configType.isGroupType() || it.sailaManual } == true
-                }.toMutableList()
+                // Saila: groups and hand-added servers stay, except hand-added copies of a server
+                // this batch brings again (see ProfileReplacement.findCopiesOfIncoming).
+                val kept = replacedServers.mapNotNull { guid ->
+                    decodeServerConfig(guid)?.takeIf { it.configType.isGroupType() || it.sailaManual }?.let { guid to it }
+                }.toMap()
+                val copies = ProfileReplacement.findCopiesOfIncoming(kept, profiles.values)
+                kept.keys.filter { it !in copies }.toMutableList()
             }
             val indexedServers = serverList.toHashSet()
             profiles.keys.forEach { guid ->
@@ -381,18 +385,6 @@ object MmkvManager {
                 serversReferencedByOtherGroups = referencedByOtherGroups,
             )
             removeProfilePayloads(removablePayloads)
-        }
-    }
-
-    /** Saila: these were added by hand; a subscription update keeps them. */
-    fun markServersManual(guids: Collection<String>) {
-        withProfileIndexLock {
-            guids.forEach { guid ->
-                decodeServerConfig(guid)?.let { config ->
-                    config.sailaManual = true
-                    requireStorageWrite(profileFullStorage.encode(guid, JsonUtil.toJson(config)), "Failed to save profile payload")
-                }
-            }
         }
     }
 

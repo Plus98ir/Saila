@@ -112,6 +112,7 @@ class MainViewModel(
 
     private val testRequests = MainTestRequests()
     private var bulkTestJob: Job? = null
+    private var subscriptionUpdateJob: Job? = null
 
     private val initialPageReady = CompletableDeferred<Unit>()
 
@@ -548,9 +549,10 @@ class MainViewModel(
             withContext(ioDispatcher) {
                 try {
                     val groupId = uiState.value.selectedGroupId
-                    val before = dataSource.getServerGuidList(groupId).toSet()
-                    val (count, countSub) = dataSource.importBatchConfig(configText, groupId, true)
-                    dataSource.markServersManual(dataSource.getServerGuidList(groupId) - before)
+                    // Saila: the imported configs are flagged as hand-added while they are parsed. The
+                    // old "group after minus group before" also flagged servers of a subscription update
+                    // running meanwhile, and an update keeps hand-added servers, so groups doubled.
+                    val (count, countSub) = dataSource.importBatchConfig(configText, groupId, true, manual = true)
                     when {
                         count > 0 -> {
                             toast(dataSource.getString(R.string.title_import_config_count, count))
@@ -616,7 +618,11 @@ class MainViewModel(
     }
 
     private fun importConfigViaSub(subId: String) {
-        launchLoading {
+        // Saila: a second tap while an update runs is ignored, and a running ping test stops: the
+        // update gives every server a new id, so its results would only land on removed servers.
+        if (subscriptionUpdateJob?.isActive == true) return
+        if (testRequests.bulk != null) cancelAllPing()
+        subscriptionUpdateJob = launchLoading {
             withContext(ioDispatcher) {
                 try {
                     val result = if (subId.isEmpty()) {

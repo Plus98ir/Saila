@@ -126,6 +126,51 @@ class ProfileReplacementTest {
         assertEquals(emptySet<String>(), result)
     }
 
+    @Test
+    fun `hand-added copies of incoming servers are found, other kept servers are not`() {
+        val kept = linkedMapOf(
+            // Copy of a sub server; the name (traffic) and Reality shortId changed since.
+            "copy" to profile(remarks = "DE-12GB", server = "a.host", port = "443", password = "p")
+                .apply { sailaManual = true; shortId = "ab" },
+            // Really hand-added: another port.
+            "own" to profile(remarks = "DE-12GB", server = "a.host", port = "8443", password = "p")
+                .apply { sailaManual = true },
+            "group" to ProfileItem.create(EConfigType.POLICYGROUP).apply { sailaManual = true },
+        )
+        val incoming = listOf(
+            profile(remarks = "DE-11GB", server = "a.host", port = "443", password = "p")
+                .apply { shortId = "cd"; subscriptionId = "sub"; addedTime = 5L },
+            ProfileItem.create(EConfigType.POLICYGROUP),
+        )
+
+        assertEquals(setOf("copy"), ProfileReplacement.findCopiesOfIncoming(kept, incoming))
+    }
+
+    @Test
+    fun `custom configs on one address count as copies only with the same name`() {
+        val kept = linkedMapOf(
+            "sameName" to custom("XDRIVE TR").apply { sailaManual = true },
+            "otherName" to custom("MASQUE TR").apply { sailaManual = true },
+        )
+
+        val result = ProfileReplacement.findCopiesOfIncoming(kept, listOf(custom("XDRIVE TR")))
+
+        assertEquals(setOf("sameName"), result)
+    }
+
+    @Test
+    fun `nothing is found without incoming servers`() {
+        val kept = mapOf("own" to profile(server = "h", port = "1").apply { sailaManual = true })
+
+        assertEquals(emptySet<String>(), ProfileReplacement.findCopiesOfIncoming(kept, emptyList()))
+    }
+
+    private fun custom(remarks: String) = ProfileItem.create(EConfigType.CUSTOM).apply {
+        this.remarks = remarks
+        server = "tr.host"
+        serverPort = "443"
+    }
+
     private fun profile(
         remarks: String = "",
         server: String = "",

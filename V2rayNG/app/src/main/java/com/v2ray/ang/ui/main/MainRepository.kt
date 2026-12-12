@@ -148,8 +148,6 @@ class MainRepository(
         return result
     }
 
-    override fun markServersManual(guids: Collection<String>) = MmkvManager.markServersManual(guids)
-
     override fun moveServerToGroup(guid: String, groupId: String) = MmkvManager.moveServerToGroup(guid, groupId)
 
     override fun findSubscriptionByUrl(url: String): SubscriptionCache? = AngConfigManager.findSubscriptionByUrl(url)
@@ -201,8 +199,9 @@ class MainRepository(
     override suspend fun importBatchConfig(
         server: String?,
         subscriptionId: String,
-        updateUI: Boolean
-    ): Pair<Int, Int> = AngConfigManager.importBatchConfig(server, subscriptionId, updateUI)
+        updateUI: Boolean,
+        manual: Boolean,
+    ): Pair<Int, Int> = AngConfigManager.importBatchConfig(server, subscriptionId, updateUI, manual)
 
     override fun updateConfigViaSubAll(): SubscriptionUpdateResult =
         AngConfigManager.updateConfigViaSubAll()

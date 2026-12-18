@@ -172,6 +172,14 @@ object HttpUtil {
 
             applyEmbeddedBasicAuthHeader(currentUrl, requestBuilder)
 
+            if (DeviceHwidUtil.isEnabled()) {
+                for ((key, value) in DeviceHwidUtil.buildHeaders()) {
+                    try {
+                        requestBuilder.header(key, value)
+                    } catch (_: IllegalArgumentException) {
+                    }
+                }
+            }
 
             val headersMap = JsonUtil.parseHeadersToMap(request.requestHeaders)
             for ((key, value) in headersMap) {

@@ -122,6 +122,9 @@ fun SailaSettingsScreen(
     var userAgent by remember {
         mutableStateOf(MmkvManager.decodeSettingsString(AppConfig.PREF_SUB_USER_AGENT).orEmpty())
     }
+    var sendHwid by remember {
+        mutableStateOf(MmkvManager.decodeSettingsBool(AppConfig.PREF_SEND_HWID, true))
+    }
     var iranDirect by remember {
         mutableStateOf(MmkvManager.decodeSettingsBool(AppConfig.PREF_IRAN_APPS_DIRECT, false))
     }
@@ -269,6 +272,15 @@ fun SailaSettingsScreen(
                     }
                 )
             }
+            SettingsSwitchItem(
+                title = stringResource(R.string.saila_send_hwid),
+                summary = stringResource(R.string.saila_send_hwid_summary),
+                checked = sendHwid,
+                onCheckedChange = {
+                    sendHwid = it
+                    MmkvManager.encodeSettings(AppConfig.PREF_SEND_HWID, it)
+                }
+            )
 
             PreferenceGroupHeader(stringResource(R.string.saila_settings_appearance))
             Text(

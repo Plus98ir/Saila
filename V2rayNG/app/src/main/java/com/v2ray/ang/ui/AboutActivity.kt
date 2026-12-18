@@ -83,6 +83,12 @@ fun AboutScreen(
                 .verticalScroll(rememberScrollState())
         ) {
             SettingsMenuItem(
+                icon = painterResource(R.drawable.ic_saila_globe),
+                title = stringResource(R.string.saila_about_developer),
+                subtitle = "corenetbase.com/Saila",
+                onClick = { Utils.openUri(context, AppConfig.APP_WEBSITE_URL) }
+            )
+            SettingsMenuItem(
                 icon = painterResource(R.drawable.ic_source_code_24dp),
                 title = stringResource(R.string.title_source_code),
                 onClick = { Utils.openUri(context, AppConfig.APP_URL) }

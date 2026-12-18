@@ -83,4 +83,7 @@
     <string name="saila_server_failed">پاسخ نداد</string>
     <string name="saila_accent_custom">رنگ دلخواه</string>
     <string name="saila_icons_iconoir">آیکن‌ها: Iconoir (MIT)</string>
+    <string name="saila_send_hwid">ارسال HWID</string>
+    <string name="saila_send_hwid_summary">ارسال شناسه و مدل دستگاه (x-hwid) هنگام به‌روزرسانی اشتراک</string>
+    <string name="saila_about_developer">توسعه‌دهنده: صادق (Plus98ir)</string>
 </resources>

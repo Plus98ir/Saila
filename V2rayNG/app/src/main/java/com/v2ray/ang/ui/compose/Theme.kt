@@ -23,6 +23,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.toArgb
+import java.util.Locale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
@@ -226,8 +228,8 @@ object ThemeManager {
 
     /** Picks any colour; it becomes the "Custom" accent. */
     fun setCustomAccent(color: Color) {
-        val argb = (color.value shr 32).toInt()
-        MmkvManager.encodeSettings(AppConfig.PREF_ACCENT_CUSTOM, "#%06X".format(argb and 0xFFFFFF))
+        val argb = color.toArgb()
+        MmkvManager.encodeSettings(AppConfig.PREF_ACCENT_CUSTOM, "#%06X".format(Locale.US, argb and 0xFFFFFF))
         _customAccent.value = color
         setAccent(SailaAccent.Custom)
     }
@@ -257,6 +259,7 @@ object ThemeManager {
         _dynamicColorEnabled.value =
             MmkvManager.decodeSettingsBool(AppConfig.PREF_DYNAMIC_COLOR, false)
         _accent.value = SailaAccent.from(MmkvManager.decodeSettingsString(AppConfig.PREF_ACCENT_COLOR))
+        _customAccent.value = parseHex(MmkvManager.decodeSettingsString(AppConfig.PREF_ACCENT_CUSTOM))
         _style.value = SailaStyle.from(MmkvManager.decodeSettingsString(AppConfig.PREF_THEME_STYLE))
     }
 }
@@ -283,14 +286,13 @@ fun AppTheme(
 ) {
     // Saila always uses its own accent colors (matching the panel), never the wallpaper colors.
     val accent by ThemeManager.accent.collectAsState()
-    // Read so a new custom colour recomposes the theme.
-    @Suppress("UNUSED_VARIABLE")
     val customAccent by ThemeManager.customAccent.collectAsState()
     val style by ThemeManager.style.collectAsState()
+    val accentColor = if (accent == SailaAccent.Custom) customAccent else accent.color(darkTheme)
     val colorScheme = if (darkTheme) {
-        DarkColor.withAccent(accent.color(true), true)
+        DarkColor.withAccent(accentColor, true)
     } else {
-        LightColor.withAccent(accent.color(false), false)
+        LightColor.withAccent(accentColor, false)
     }.withStyleSurfaces(style, darkTheme)
     val snackbarController = rememberAppSnackbarController()
 

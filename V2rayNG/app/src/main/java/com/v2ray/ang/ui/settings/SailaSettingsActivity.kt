@@ -25,6 +25,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.TextButton
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
@@ -427,7 +428,7 @@ private val CUSTOM_PALETTE = listOf(
 /** Any colour: one of 16, or typed as #RRGGBB (Windows has the same, 0.1.9-b1). */
 @Composable
 private fun CustomAccentDialog(current: Color, onDismiss: () -> Unit, onPick: (Color) -> Unit) {
-    var hex by remember { mutableStateOf("#%06X".format((current.value shr 32).toInt() and 0xFFFFFF)) }
+    var hex by remember(current) { mutableStateOf("#%06X".format(Locale.US, current.toArgb() and 0xFFFFFF)) }
     val valid = Regex("^#?[0-9A-Fa-f]{6}$").matches(hex.trim())
     AlertDialog(
         onDismissRequest = onDismiss,

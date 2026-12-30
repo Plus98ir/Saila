@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Saila — VPN that stays connected</title>
 <meta name="description" content="Saila: a simple Android VPN client that picks a working server and switches by itself.">
-<link rel="icon" href="logo.svg" type="image/svg+xml">
+<link rel="icon" href="logo.png" type="image/png">
 <meta property="og:title" content="Saila — VPN that stays connected">
 <meta property="og:description" content="Simple Android VPN client with auto-switch, live speed and Iranian apps direct.">
 <meta property="og:image" content="https://raw.githubusercontent.com/Plus98ir/Saila/master/docs/banner.png">
@@ -46,8 +46,8 @@
 
   nav { display: flex; align-items: center; gap: 12px; }
   nav .brand { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 20px; }
-  nav .brand span.logo { width: 40px; height: 40px; border-radius: 12px; background: #fff; display: grid; place-items: center; }
-  nav .brand img { width: 26px; }
+  nav .brand span.logo { width: 40px; height: 40px; border-radius: 12px; overflow: hidden; display: grid; place-items: center; }
+  nav .brand img { width: 40px; height: 40px; display: block; }
   nav .spacer { flex: 1; }
   .chip {
     border: 1px solid var(--line); background: var(--card); color: var(--fg);
@@ -70,12 +70,13 @@
   .btn svg { width: 20px; height: 20px; }
   .note { color: var(--muted); font-size: 13px; margin-top: 12px; }
 
-  .shots { display: flex; justify-content: center; gap: 18px; }
+  .shots { display: flex; justify-content: center; gap: 14px; }
   .shots img {
-    width: min(30%, 230px); border-radius: 26px; border: 1px solid var(--line);
+    width: min(24%, 195px); border-radius: 22px; border: 1px solid var(--line);
     box-shadow: 0 30px 60px rgba(0, 0, 0, .5);
   }
-  .shots img:nth-child(2) { transform: translateY(-28px); }
+  .shots img:nth-child(2) { transform: translateY(-22px); }
+  .shots img:nth-child(3) { transform: translateY(-10px); }
   .shots.wins { flex-wrap: wrap; gap: 14px; }
   .shots.wins img { width: min(23%, 260px); border-radius: 12px; transform: none; }
   @media (max-width: 640px) { .shots.wins img { width: 47%; } }
@@ -100,7 +101,7 @@
 <body>
 <main>
   <nav>
-    <div class="brand"><span class="logo"><img src="logo.svg" alt=""></span> Saila</div>
+    <div class="brand"><span class="logo"><img src="logo.png" alt="Saila"></span> Saila</div>
     <div class="spacer"></div>
     <a class="chip" href="https://github.com/Plus98ir/Saila">GitHub</a>
     <button class="chip" id="lang" type="button">English</button>
@@ -127,19 +128,20 @@
       <p class="note" data-en><b>Why does Google offer to scan the app?</b> This app isn't installed from Google Play, so Google doesn't know it yet and offers to check it before install. This happens with every app published outside Play. It's your choice: if you tap <b>Scan app</b>, Google checks the file itself and shows you the result. The app's code is open on <a href="https://github.com/Plus98ir/Saila" style="color:inherit">GitHub</a> for anyone to read.</p>
     </div>
     <div class="shots">
-      <img src="screenshots/theme-white.png" alt="White">
-      <img src="screenshots/theme-glass.png" alt="Glass">
-      <img src="screenshots/theme-nexus.png" alt="Nexus">
+      <img src="screenshots/theme-glass.png" alt="Glassy Orange">
+      <img src="screenshots/theme-nexus.png" alt="Glassy Red">
+      <img src="screenshots/theme-black.png" alt="Black Turquoise">
+      <img src="screenshots/theme-white.png" alt="Glassy Blue">
     </div>
   </section>
 
   <h2 data-fa>ویندوز، همان ظاهر</h2>
   <h2 data-en>Windows, same look</h2>
   <section class="shots wins">
-    <img src="screenshots/windows-nexus.png" alt="Windows Nexus">
-    <img src="screenshots/windows-glass.png" alt="Windows Glass">
-    <img src="screenshots/windows-white.png" alt="Windows White">
-    <img src="screenshots/windows-black.png" alt="Windows Black">
+    <img src="screenshots/windows-glass.png" alt="Windows Glassy Orange">
+    <img src="screenshots/windows-nexus.png" alt="Windows Glassy Red">
+    <img src="screenshots/windows-black.png" alt="Windows Black Turquoise">
+    <img src="screenshots/windows-white.png" alt="Windows Glassy Blue">
   </section>
 
   <h2 data-fa>چرا Saila؟</h2>

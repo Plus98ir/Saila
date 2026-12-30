@@ -16,14 +16,16 @@
 Saila یک کلاینت VPN برای اندروید است که با هسته‌ی Xray کار می‌کند. لینک اشتراک خود را یک بار اضافه کنید؛ Saila یک سرور سالم انتخاب می‌کند، اگر از کار افتاد خودش سوییچ می‌کند و مزاحم شما نمی‌شود.
 
 <p align="center">
-  <img src="docs/screenshots/theme-glass.png" width="190" alt="Glass">
-  <img src="docs/screenshots/theme-nexus.png" width="190" alt="Nexus">
-  <img src="docs/screenshots/theme-black.png" width="190" alt="Black">
-  <img src="docs/screenshots/theme-white.png" width="190" alt="White">
+  <img src="docs/screenshots/theme-glass.png" width="190" alt="شیشه‌ای نارنجی">
+  <img src="docs/screenshots/theme-nexus.png" width="190" alt="شیشه‌ای قرمز">
+  <img src="docs/screenshots/theme-black.png" width="190" alt="مشکی فیروزه‌ای">
+  <img src="docs/screenshots/theme-white.png" width="190" alt="شیشه‌ای آبی">
 </p>
 <p align="center">
-  <img src="docs/screenshots/windows-nexus.png" width="300" alt="Windows Nexus">
-  <img src="docs/screenshots/windows-white.png" width="300" alt="Windows White">
+  <img src="docs/screenshots/windows-glass.png" width="200" alt="ویندوز شیشه‌ای نارنجی">
+  <img src="docs/screenshots/windows-nexus.png" width="200" alt="ویندوز شیشه‌ای قرمز">
+  <img src="docs/screenshots/windows-black.png" width="200" alt="ویندوز مشکی فیروزه‌ای">
+  <img src="docs/screenshots/windows-white.png" width="200" alt="ویندوز شیشه‌ای آبی">
 </p>
 
 ## قابلیت‌ها

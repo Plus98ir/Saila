@@ -14,14 +14,16 @@
 Saila is an Xray-based VPN client for Android. Add your subscription link once; Saila picks a working server, switches by itself when one stops working, and stays out of your way.
 
 <p align="center">
-  <img src="docs/screenshots/theme-glass.png" width="190" alt="Glass">
-  <img src="docs/screenshots/theme-nexus.png" width="190" alt="Nexus">
-  <img src="docs/screenshots/theme-black.png" width="190" alt="Black">
-  <img src="docs/screenshots/theme-white.png" width="190" alt="White">
+  <img src="docs/screenshots/theme-glass.png" width="190" alt="Glassy Orange">
+  <img src="docs/screenshots/theme-nexus.png" width="190" alt="Glassy Red">
+  <img src="docs/screenshots/theme-black.png" width="190" alt="Black Turquoise">
+  <img src="docs/screenshots/theme-white.png" width="190" alt="Glassy Blue">
 </p>
 <p align="center">
-  <img src="docs/screenshots/windows-nexus.png" width="300" alt="Windows Nexus">
-  <img src="docs/screenshots/windows-white.png" width="300" alt="Windows White">
+  <img src="docs/screenshots/windows-glass.png" width="200" alt="Windows Glassy Orange">
+  <img src="docs/screenshots/windows-nexus.png" width="200" alt="Windows Glassy Red">
+  <img src="docs/screenshots/windows-black.png" width="200" alt="Windows Black Turquoise">
+  <img src="docs/screenshots/windows-white.png" width="200" alt="Windows Glassy Blue">
 </p>
 
 ## Features

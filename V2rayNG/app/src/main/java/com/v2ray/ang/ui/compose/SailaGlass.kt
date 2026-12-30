@@ -13,17 +13,18 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import kotlin.math.max
 
-
 /**
- * Saila's backdrop behind every screen. Glass: a base with vivid accent glows. Nexus: deep navy
- * with blue/violet glows and a faint grid (the DNSGuard panel look). Black and White: flat.
- * Plain gradients, no blur, so it is cheap to draw and scrolling stays smooth.
+ * Saila's backdrop behind every screen: dynamic accent-tinted flowing silk wave ribbons and soft
+ * corner glows that automatically match the user's chosen accent color across Glass, Nexus, Black,
+ * and White looks. Plain canvas paths & gradients (no blur) so scrolling stays 60/120 fps.
  */
 @Composable
 fun SailaBackground(
@@ -33,6 +34,8 @@ fun SailaBackground(
     val dark = LocalDarkTheme.current
     val style = LocalSailaStyle.current
     val accent = MaterialTheme.colorScheme.primary
+    val deep = lerp(accent, Color.Black, 0.45f)
+    val bright = lerp(accent, Color.White, 0.18f)
     val gridStep = with(LocalDensity.current) { 32.dp.toPx() }
 
     Box(
@@ -49,21 +52,22 @@ fun SailaBackground(
                 )
                 when (style) {
                     SailaStyle.Glass -> {
-                        val k = if (dark) 1f else 0.7f
-                        drawRect(if (dark) Color(0xFF080B16) else Color(0xFFEFF2FA))
-                        // One hue only: the accent, a lighter and a deeper shade of it.
-                        glow(accent, 0.95f * k, 0.0f, 0.0f, 0.72f)
-                        glow(lerp(accent, Color.Black, 0.35f), 0.85f * k, 1.05f, 0.40f, 0.62f)
-                        glow(lerp(accent, Color.White, 0.25f), 0.45f * k, 0.15f, 0.72f, 0.45f)
-                        glow(lerp(accent, Color.Black, 0.2f), 0.70f * k, 0.95f, 1.02f, 0.62f)
+                        val k = if (dark) 1f else 0.30f
+                        drawRect(if (dark) Color(0xFF07070A) else Color(0xFFF3F5FA))
+                        drawSilkWaves(accent, deep, bright, k)
+                        glow(accent, 0.32f * k, 0.04f, 0.06f, 0.50f)
+                        glow(deep, 0.28f * k, 0.96f, 0.36f, 0.48f)
+                        glow(deep, 0.24f * k, 0.06f, 0.92f, 0.46f)
+                        glow(accent, 0.26f * k, 0.96f, 0.94f, 0.46f)
                     }
 
                     SailaStyle.Nexus -> {
-                        drawRect(Color(0xFF060A17))
-                        glow(accent, 0.38f, 0.1f, 0.05f, 0.75f)
-                        glow(lerp(accent, Color.Black, 0.3f), 0.30f, 1.0f, 0.55f, 0.65f)
-                        glow(accent, 0.20f, 0.2f, 1.0f, 0.6f)
-                        val line = Color(0xFF7896FF).copy(alpha = 0.06f)
+                        drawRect(Color(0xFF07070C))
+                        drawSilkWaves(accent, deep, bright, 0.88f)
+                        glow(accent, 0.28f, 0.05f, 0.06f, 0.48f)
+                        glow(deep, 0.25f, 0.95f, 0.35f, 0.46f)
+                        glow(deep, 0.22f, 0.94f, 0.94f, 0.44f)
+                        val line = Color.White.copy(alpha = 0.035f)
                         var x = 0f
                         while (x < size.width) {
                             drawLine(line, Offset(x, 0f), Offset(x, size.height), 1f); x += gridStep
@@ -76,12 +80,15 @@ fun SailaBackground(
 
                     SailaStyle.Black -> {
                         drawRect(Color(0xFF000000))
-                        glow(accent, 0.10f, 0.5f, 0.0f, 0.6f)
+                        drawSilkWaves(accent, deep, bright, 0.32f)
+                        glow(accent, 0.12f, 0.5f, 0.25f, 0.50f)
                     }
 
                     SailaStyle.White -> {
                         drawRect(Color(0xFFF5F7FB))
-                        glow(accent, 0.10f, 0.5f, 0.0f, 0.6f)
+                        drawSilkWaves(accent, deep, bright, 0.22f)
+                        glow(accent, 0.10f, 0.08f, 0.08f, 0.52f)
+                        glow(accent, 0.08f, 0.92f, 0.92f, 0.52f)
                     }
                 }
             },
@@ -89,43 +96,171 @@ fun SailaBackground(
     )
 }
 
-/** Card surface in the current look: frosted glass, navy glass (Nexus) or flat (Black/White). */
+/** Layered, smoothly feathered translucent silk-wave ribbons along the screen edges in the active accent hue. */
+private fun DrawScope.drawSilkWaves(accent: Color, deep: Color, bright: Color, intensity: Float) {
+    val w = size.width
+    val h = size.height
+    fun a(v: Float) = (v * intensity).coerceIn(0f, 1f)
+
+    // Top-left sweeping wave
+    val topLeft = Path().apply {
+        moveTo(-20f, -20f)
+        lineTo(w * 0.48f, -20f)
+        cubicTo(w * 0.28f, h * 0.12f, w * 0.16f, h * 0.22f, -20f, h * 0.28f)
+        close()
+    }
+    drawPath(
+        topLeft,
+        Brush.linearGradient(
+            colorStops = arrayOf(
+                0f to accent.copy(alpha = a(0.42f)),
+                0.55f to deep.copy(alpha = a(0.18f)),
+                1f to deep.copy(alpha = 0f)
+            ),
+            start = Offset(0f, 0f),
+            end = Offset(w * 0.45f, h * 0.26f)
+        )
+    )
+
+    // Right-side outer silk wave
+    val rightWave = Path().apply {
+        moveTo(w + 20f, h * 0.08f)
+        cubicTo(w * 0.68f, h * 0.20f, w * 0.74f, h * 0.44f, w + 20f, h * 0.60f)
+        close()
+    }
+    drawPath(
+        rightWave,
+        Brush.linearGradient(
+            colorStops = arrayOf(
+                0f to accent.copy(alpha = a(0.44f)),
+                0.52f to deep.copy(alpha = a(0.20f)),
+                1f to deep.copy(alpha = 0f)
+            ),
+            start = Offset(w, h * 0.25f),
+            end = Offset(w * 0.68f, h * 0.45f)
+        )
+    )
+
+    // Right-side inner luminous fold
+    val rightFold = Path().apply {
+        moveTo(w + 20f, h * 0.16f)
+        cubicTo(w * 0.80f, h * 0.27f, w * 0.84f, h * 0.42f, w + 20f, h * 0.52f)
+        close()
+    }
+    drawPath(
+        rightFold,
+        Brush.linearGradient(
+            colors = listOf(bright.copy(alpha = a(0.30f)), accent.copy(alpha = 0f)),
+            start = Offset(w, h * 0.22f),
+            end = Offset(w * 0.78f, h * 0.46f)
+        )
+    )
+
+    // Mid-left soft silk swell
+    val leftSwell = Path().apply {
+        moveTo(-20f, h * 0.34f)
+        cubicTo(w * 0.22f, h * 0.48f, w * 0.15f, h * 0.66f, -20f, h * 0.78f)
+        close()
+    }
+    drawPath(
+        leftSwell,
+        Brush.linearGradient(
+            colorStops = arrayOf(
+                0f to deep.copy(alpha = a(0.36f)),
+                0.5f to accent.copy(alpha = a(0.14f)),
+                1f to accent.copy(alpha = 0f)
+            ),
+            start = Offset(0f, h * 0.48f),
+            end = Offset(w * 0.24f, h * 0.60f)
+        )
+    )
+
+    // Bottom-left silk ribbon
+    val botLeft = Path().apply {
+        moveTo(-20f, h * 0.78f)
+        cubicTo(w * 0.18f, h * 0.85f, w * 0.30f, h * 0.93f, w * 0.44f, h + 20f)
+        lineTo(-20f, h + 20f)
+        close()
+    }
+    drawPath(
+        botLeft,
+        Brush.linearGradient(
+            colorStops = arrayOf(
+                0f to accent.copy(alpha = a(0.40f)),
+                0.55f to deep.copy(alpha = a(0.15f)),
+                1f to deep.copy(alpha = 0f)
+            ),
+            start = Offset(0f, h),
+            end = Offset(w * 0.40f, h * 0.78f)
+        )
+    )
+
+    // Bottom-right silk ribbon
+    val botRight = Path().apply {
+        moveTo(w + 20f, h * 0.74f)
+        cubicTo(w * 0.80f, h * 0.83f, w * 0.68f, h * 0.92f, w * 0.58f, h + 20f)
+        lineTo(w + 20f, h + 20f)
+        close()
+    }
+    drawPath(
+        botRight,
+        Brush.linearGradient(
+            colorStops = arrayOf(
+                0f to accent.copy(alpha = a(0.44f)),
+                0.55f to deep.copy(alpha = a(0.18f)),
+                1f to deep.copy(alpha = 0f)
+            ),
+            start = Offset(w, h),
+            end = Offset(w * 0.60f, h * 0.76f)
+        )
+    )
+}
+
+/** Card surface in the current look: dark obsidian glass (Glass/Nexus), AMOLED Black, or crisp White. */
 @Composable
 fun Modifier.glass(shape: Shape, strong: Boolean = false): Modifier {
     val dark = LocalDarkTheme.current
     return when (LocalSailaStyle.current) {
         SailaStyle.Glass -> {
-            val top = if (dark) (if (strong) 0.24f else 0.16f) else (if (strong) 0.88f else 0.70f)
-            val bottom = if (dark) (if (strong) 0.10f else 0.05f) else (if (strong) 0.58f else 0.40f)
-            this.clip(shape)
-                .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = top), Color.White.copy(alpha = bottom))))
-                .border(
-                    1.dp,
-                    Brush.linearGradient(
-                        listOf(
-                            Color.White.copy(alpha = if (dark) 0.50f else 1f),
-                            Color.White.copy(alpha = if (dark) 0.06f else 0.35f),
-                            Color.White.copy(alpha = if (dark) 0.22f else 0.75f)
-                        )
-                    ),
-                    shape
-                )
+            if (dark) {
+                val fill = Color(0xFF12121A).copy(alpha = if (strong) 0.88f else 0.78f)
+                this.clip(shape)
+                    .background(fill)
+                    .border(
+                        1.dp,
+                        Brush.verticalGradient(
+                            listOf(
+                                Color.White.copy(alpha = if (strong) 0.16f else 0.14f),
+                                Color.White.copy(alpha = 0.05f)
+                            )
+                        ),
+                        shape
+                    )
+            } else {
+                val fill = Color.White.copy(alpha = if (strong) 0.92f else 0.84f)
+                this.clip(shape)
+                    .background(fill)
+                    .border(1.dp, Color(0xFFE2E7F0), shape)
+            }
         }
 
         SailaStyle.Nexus -> this.clip(shape)
             .background(
                 Brush.verticalGradient(
-                    listOf(Color(0xFF16203E).copy(alpha = if (strong) 0.75f else 0.55f), Color(0xFF0A1022).copy(alpha = 0.6f))
+                    listOf(
+                        Color(0xFF141521).copy(alpha = if (strong) 0.90f else 0.84f),
+                        Color(0xFF0C0D16).copy(alpha = if (strong) 0.92f else 0.84f)
+                    )
                 )
             )
-            .border(1.dp, Color(0xFF82A0FF).copy(alpha = if (strong) 0.30f else 0.16f), shape)
+            .border(1.dp, Color.White.copy(alpha = if (strong) 0.15f else 0.13f), shape)
 
         SailaStyle.Black -> this.clip(shape)
-            .background(Color(if (strong) 0xFF22242A else 0xFF141519))
-            .border(1.dp, Color(0xFF2A2C33), shape)
+            .background(Color(if (strong) 0xFF141519 else 0xFF101115))
+            .border(1.dp, Color(0xFF22242C), shape)
 
         SailaStyle.White -> this.clip(shape)
-            .background(Color.White)
+            .background(Color.White.copy(alpha = 0.95f))
             .border(1.dp, Color(0xFFE2E7F0), shape)
     }
 }

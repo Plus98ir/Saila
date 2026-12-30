@@ -63,12 +63,14 @@ fun MainScreen(
     val scope = rememberCoroutineScope()
     var showSearch by remember { mutableStateOf(false) }
     var showServers by rememberSaveable { mutableStateOf(false) }
+    var openAddMenu by remember { mutableStateOf(false) }
     BackHandler(enabled = showServers) { showServers = false }
     // Bottom bar tapped on another page (Settings): show that place here.
     LaunchedEffect(navRequest) {
         when (navRequest ?: return@LaunchedEffect) {
             SailaTab.Home -> showServers = false
             SailaTab.Servers -> showServers = true
+            SailaTab.Add -> openAddMenu = true
             SailaTab.Menu -> drawerState.open()
             SailaTab.Settings -> {}
         }
@@ -198,6 +200,8 @@ fun MainScreen(
                 onOpenSettings = { onNavigate(MainDestination.Settings) },
                 onOpenUpdate = { onNavigate(MainDestination.CheckUpdate) },
                 onRefreshSelected = { mainViewModel.refreshSelectedGuid() },
+                openImportMenu = openAddMenu,
+                onImportMenuDismissed = { openAddMenu = false },
             )
             return@ModalNavigationDrawer
         }
@@ -244,10 +248,14 @@ fun MainScreen(
                         when (tab) {
                             SailaTab.Home -> showServers = false
                             SailaTab.Servers -> {}
+                            SailaTab.Add -> {}
                             SailaTab.Settings -> onNavigate(MainDestination.Settings)
                             SailaTab.Menu -> scope.launch { drawerState.open() }
                         }
-                    }
+                    },
+                    onImportAction = onAction,
+                    openImportMenu = openAddMenu,
+                    onImportMenuDismissed = { openAddMenu = false },
                 )
             },
             floatingActionButton = {},

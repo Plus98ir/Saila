@@ -86,4 +86,8 @@
     <string name="saila_send_hwid">ارسال HWID</string>
     <string name="saila_send_hwid_summary">ارسال شناسه و مدل دستگاه (x-hwid) هنگام به‌روزرسانی اشتراک</string>
     <string name="saila_about_developer">توسعه‌دهنده: صادق (Plus98ir)</string>
+    <string name="saila_secure">امن</string>
+    <string name="saila_disconnected">قطع</string>
+    <string name="saila_live_traffic">ترافیک زنده</string>
+    <string name="saila_more">بیشتر</string>
 </resources>

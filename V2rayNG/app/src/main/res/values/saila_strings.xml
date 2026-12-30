@@ -86,4 +86,8 @@
     <string name="saila_send_hwid">Send HWID</string>
     <string name="saila_send_hwid_summary">Send device ID and model headers (x-hwid) when updating subscriptions</string>
     <string name="saila_about_developer">Developer: Sadeq (Plus98ir)</string>
+    <string name="saila_secure">Secure</string>
+    <string name="saila_disconnected">Disconnected</string>
+    <string name="saila_live_traffic">Live Traffic</string>
+    <string name="saila_more">More</string>
 </resources>

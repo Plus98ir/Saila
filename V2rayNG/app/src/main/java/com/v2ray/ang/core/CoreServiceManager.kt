@@ -89,7 +89,7 @@ object CoreServiceManager {
     internal fun measureCurrentDelay(): Long {
         for (useAlternative in listOf(false, true)) {
             val time = try {
-                coreController.measureDelay(SettingsManager.getDelayTestUrl(useAlternative))
+                coreController.measureDelay(SettingsManager.getDelayTestUrl(useAlternative), 12L)
             } catch (e: Exception) {
                 LogUtil.w(AppConfig.TAG, "AutoSwitch: delay check failed: ${e.message}")
                 -1L
@@ -349,7 +349,7 @@ object CoreServiceManager {
             var errorStr = ""
 
             try {
-                time = coreController.measureDelay(SettingsManager.getDelayTestUrl())
+                time = coreController.measureDelay(SettingsManager.getDelayTestUrl(), 12L)
             } catch (e: Exception) {
                 LogUtil.e(AppConfig.TAG, "StartCore-Manager: Failed to measure delay", e)
                 errorStr = e.message?.substringAfter("\":").orEmpty()
@@ -357,7 +357,7 @@ object CoreServiceManager {
             if (time == -1L) {
                 ensureActive()
                 try {
-                    time = coreController.measureDelay(SettingsManager.getDelayTestUrl(true))
+                    time = coreController.measureDelay(SettingsManager.getDelayTestUrl(true), 12L)
                 } catch (e: Exception) {
                     LogUtil.e(AppConfig.TAG, "StartCore-Manager: Failed to measure delay", e)
                     errorStr = e.message?.substringAfter("\":").orEmpty()

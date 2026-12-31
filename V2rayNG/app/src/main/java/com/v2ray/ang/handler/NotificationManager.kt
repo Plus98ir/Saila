@@ -39,7 +39,7 @@ object NotificationManager {
     // Saila: "paused" notification, posted after Pause stopped the service; its own id, so
     // stopForeground(REMOVE) of the service notification leaves it alone.
     private const val PAUSED_NOTIFICATION_ID = 2
-    private const val NOTIFICATION_ICON_THRESHOLD = 3000
+    private const val NOTIFICATION_ICON_THRESHOLD = 1024L
     private const val QUERY_INTERVAL_MS = 3000L
 
     private var lastQueryTime = 0L
@@ -106,8 +106,14 @@ object NotificationManager {
                 ""
             }
 
+        val initialIcon = if (MmkvManager.decodeSettingsBool(AppConfig.PREF_SPEED_ENABLED) == true) {
+            R.drawable.ic_stat_idle
+        } else {
+            R.drawable.ic_stat_active
+        }
+
         mBuilder = NotificationCompat.Builder(service, channelId)
-            .setSmallIcon(R.drawable.ic_stat_name)
+            .setSmallIcon(initialIcon)
             .setContentTitle(currentConfig?.remarks ?: service.getString(R.string.app_name))
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setOngoing(true)
@@ -176,7 +182,7 @@ object NotificationManager {
             context, NOTIFICATION_PENDING_INTENT_CLOSE_PAUSED, pauseReceiverIntent(context, PauseReceiver.ACTION_CLOSE), flags
         )
         val notification = NotificationCompat.Builder(context, channelId)
-            .setSmallIcon(R.drawable.ic_stat_name)
+            .setSmallIcon(R.drawable.ic_stat_idle)
             .setContentTitle(context.getString(R.string.saila_notification_paused_title))
             .setContentText(context.getString(R.string.saila_notification_paused_text))
             .setPriority(NotificationCompat.PRIORITY_LOW)
@@ -248,20 +254,20 @@ object NotificationManager {
     }
 
     /**
-     * Updates the notification with the given content text and traffic data.
-     * @param contentText The content text.
-     * @param proxyTraffic The proxy traffic.
-     * @param directTraffic The direct traffic.
+     * Updates the notification with the given content text and live uplink/downlink traffic,
+     * switching the status-bar icon across Idle, Upload, Download, and Active states.
      */
-    private fun updateNotification(contentText: String?, proxyTraffic: Long, directTraffic: Long) {
+    private fun updateNotification(contentText: String?, uplink: Long, downlink: Long) {
         if (mBuilder != null) {
-            if (proxyTraffic < NOTIFICATION_ICON_THRESHOLD && directTraffic < NOTIFICATION_ICON_THRESHOLD) {
-                mBuilder?.setSmallIcon(R.drawable.ic_stat_name)
-            } else if (proxyTraffic > directTraffic) {
-                mBuilder?.setSmallIcon(R.drawable.ic_stat_proxy)
-            } else {
-                mBuilder?.setSmallIcon(R.drawable.ic_stat_direct)
+            val hasUp = uplink >= NOTIFICATION_ICON_THRESHOLD
+            val hasDown = downlink >= NOTIFICATION_ICON_THRESHOLD
+            val iconRes = when {
+                hasUp && hasDown -> R.drawable.ic_stat_active
+                hasUp -> R.drawable.ic_stat_upload
+                hasDown -> R.drawable.ic_stat_download
+                else -> R.drawable.ic_stat_idle
             }
+            mBuilder?.setSmallIcon(iconRes)
             mBuilder?.setStyle(NotificationCompat.BigTextStyle().bigText(contentText))
             mBuilder?.setContentText(contentText)
             getNotificationManager()?.notify(NOTIFICATION_ID, mBuilder?.build())
@@ -339,9 +345,9 @@ object NotificationManager {
             }
         }
 
-        val proxyTotal = proxyUplink + proxyDownlink
-        val directTotal = directUplink + directDownlink
-        val zeroSpeed = proxyTotal + directTotal == 0L
+        val totalUplink = proxyUplink + directUplink
+        val totalDownlink = proxyDownlink + directDownlink
+        val zeroSpeed = totalUplink < NOTIFICATION_ICON_THRESHOLD && totalDownlink < NOTIFICATION_ICON_THRESHOLD
         if (!zeroSpeed || !lastZeroSpeed) {
             val text = StringBuilder()
             appendSpeedString(
@@ -355,7 +361,7 @@ object NotificationManager {
                 directUplink / sinceLastQueryInSeconds,
                 directDownlink / sinceLastQueryInSeconds
             )
-            updateNotification(text.toString(), proxyTotal, directTotal)
+            updateNotification(text.toString(), totalUplink, totalDownlink)
         }
         lastQueryTime = queryTime
         return zeroSpeed

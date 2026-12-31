@@ -908,8 +908,9 @@ private fun AutoSwitchLine(text: String, on: Boolean, onClick: () -> Unit) {
 
 /**
  * Concentric dot-matrix halo + glowing double neon ring + accent sphere.
- * Dot ring geometry is computed once per size/theme via drawWithCache and smoothly counter-rotated
- * on GPU graphicsLayers — zero per-frame allocations, trig math, or recompositions.
+ * All 9 concentric dot rings are pre-computed once per size/theme via drawWithCache into a
+ * single unified layer and smoothly rotated clockwise on a GPU graphicsLayer — crisp radial
+ * alignment with zero per-frame allocations, trig math, or recompositions.
  * Full vivid accent color even when disconnected (per Sadeq's preference).
  */
 @Composable
@@ -920,7 +921,7 @@ private fun Orb(size: Dp, isRunning: Boolean, onClick: () -> Unit) {
     val darkest = deeper(accent, 0.78f)
     val bright = lighter(accent, 0.22f)
 
-    // Seamless 360° / -180° loop (both are exact multiples of the 90° 4-lobe ring symmetry)
+    // Seamless 360° clockwise loop
     val transition = rememberInfiniteTransition(label = "orb")
     val angle = transition.animateFloat(
         initialValue = 0f,
@@ -952,24 +953,13 @@ private fun Orb(size: Dp, isRunning: Boolean, onClick: () -> Unit) {
                 }
         )
 
-        // Even concentric dot rings — precomputed once, rotated purely on GPU graphicsLayer
+        // Single unified concentric dot-matrix layer — precomputed once, rotated smoothly on GPU
         OrbDotRingLayer(
-            evenLayer = true,
             accent = accent,
             dark = dark,
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer { rotationZ = angle.value }
-        )
-
-        // Odd concentric dot rings — gentle counter-rotation on GPU graphicsLayer
-        OrbDotRingLayer(
-            evenLayer = false,
-            accent = accent,
-            dark = dark,
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer { rotationZ = -angle.value * 0.5f }
         )
 
         // Outer neon ring halo
@@ -1083,10 +1073,9 @@ private fun Orb(size: Dp, isRunning: Boolean, onClick: () -> Unit) {
     }
 }
 
-/** Pre-computed concentric dot ring layer drawn once per size/accent via drawWithCache. */
+/** Pre-computed unified concentric dot-matrix layer drawn once per size/accent via drawWithCache. */
 @Composable
 private fun OrbDotRingLayer(
-    evenLayer: Boolean,
     accent: Color,
     dark: Boolean,
     modifier: Modifier = Modifier,
@@ -1100,7 +1089,6 @@ private fun OrbDotRingLayer(
             val maxA = if (dark) 0.96f else 0.78f
             val cachedRings = buildList {
                 for (i in 0 until rings) {
-                    if ((i % 2 == 0) != evenLayer) continue
                     val t = i / (rings - 1f)
                     val base = maxR * (0.64f + 0.34f * t)
                     val angleOffset = if (i % 2 == 0) 0f else (PI / dots).toFloat()

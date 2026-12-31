@@ -7,7 +7,9 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
+import android.net.TrafficStats
 import android.os.Build
+import android.os.Process
 import androidx.annotation.RequiresApi
 import androidx.core.app.NotificationCompat
 import com.v2ray.ang.AppConfig
@@ -39,28 +41,55 @@ object NotificationManager {
     // Saila: "paused" notification, posted after Pause stopped the service; its own id, so
     // stopForeground(REMOVE) of the service notification leaves it alone.
     private const val PAUSED_NOTIFICATION_ID = 2
-    private const val NOTIFICATION_ICON_THRESHOLD = 1024L
-    private const val QUERY_INTERVAL_MS = 3000L
+    private const val NOTIFICATION_ICON_THRESHOLD = 512L
+    private const val ICON_POLL_INTERVAL_MS = 1500L
+    private const val MIN_QUERY_ELAPSED_MS = 500L
 
     private var lastQueryTime = 0L
+    private var lastIconRes = 0
+    private var lastUidRx = -1L
+    private var lastUidTx = -1L
     private var mBuilder: NotificationCompat.Builder? = null
     private var speedNotificationJob: Job? = null
     private var mNotificationManager: NotificationManager? = null
 
+    internal fun resolveStatusIcon(uplink: Long, downlink: Long): Int {
+        val hasUp = uplink >= NOTIFICATION_ICON_THRESHOLD
+        val hasDown = downlink >= NOTIFICATION_ICON_THRESHOLD
+        return when {
+            hasUp && hasDown -> R.drawable.ic_stat_active
+            hasUp -> R.drawable.ic_stat_upload
+            hasDown -> R.drawable.ic_stat_download
+            else -> R.drawable.ic_stat_idle
+        }
+    }
+
+    private fun readUidRxBytes(): Long {
+        val u = TrafficStats.getUidRxBytes(Process.myUid())
+        return if (u != TrafficStats.UNSUPPORTED.toLong()) u else TrafficStats.getTotalRxBytes().coerceAtLeast(0L)
+    }
+
+    private fun readUidTxBytes(): Long {
+        val u = TrafficStats.getUidTxBytes(Process.myUid())
+        return if (u != TrafficStats.UNSUPPORTED.toLong()) u else TrafficStats.getTotalTxBytes().coerceAtLeast(0L)
+    }
+
     /**
-     * Starts the speed notification.
-     * @param currentConfig The current profile configuration.
+     * Starts live status-bar traffic indicator polling (and speed notification text when
+     * PREF_SPEED_ENABLED is on). Automatically paused on ACTION_SCREEN_OFF.
      */
     fun startSpeedNotification() {
-        if (MmkvManager.decodeSettingsBool(AppConfig.PREF_SPEED_ENABLED) != true) return
         if (speedNotificationJob != null || CoreServiceManager.isRunning() == false) return
 
         var lastZeroSpeed = false
+        lastQueryTime = System.currentTimeMillis()
+        lastUidRx = readUidRxBytes()
+        lastUidTx = readUidTxBytes()
 
         speedNotificationJob = CoroutineScope(Dispatchers.IO).launch {
             while (isActive) {
+                delay(ICON_POLL_INTERVAL_MS)
                 lastZeroSpeed = updateSpeedNotificationOnce(lastZeroSpeed)
-                delay(QUERY_INTERVAL_MS)
             }
         }
     }
@@ -106,11 +135,8 @@ object NotificationManager {
                 ""
             }
 
-        val initialIcon = if (MmkvManager.decodeSettingsBool(AppConfig.PREF_SPEED_ENABLED) == true) {
-            R.drawable.ic_stat_idle
-        } else {
-            R.drawable.ic_stat_active
-        }
+        val initialIcon = R.drawable.ic_stat_idle
+        lastIconRes = initialIcon
 
         mBuilder = NotificationCompat.Builder(service, channelId)
             .setSmallIcon(initialIcon)
@@ -216,6 +242,9 @@ object NotificationManager {
         service.stopForeground(Service.STOP_FOREGROUND_REMOVE)
 
         mBuilder = null
+        lastIconRes = 0
+        lastUidRx = -1L
+        lastUidTx = -1L
         speedNotificationJob?.cancel()
         speedNotificationJob = null
         mNotificationManager = null
@@ -228,7 +257,11 @@ object NotificationManager {
         speedNotificationJob?.let {
             it.cancel()
             speedNotificationJob = null
-            updateNotification("", 0, 0)
+            if (MmkvManager.decodeSettingsBool(AppConfig.PREF_SPEED_ENABLED) == true) {
+                updateNotification("", 0, 0)
+            } else {
+                updateNotificationIcon(R.drawable.ic_stat_idle)
+            }
         }
     }
 
@@ -259,17 +292,19 @@ object NotificationManager {
      */
     private fun updateNotification(contentText: String?, uplink: Long, downlink: Long) {
         if (mBuilder != null) {
-            val hasUp = uplink >= NOTIFICATION_ICON_THRESHOLD
-            val hasDown = downlink >= NOTIFICATION_ICON_THRESHOLD
-            val iconRes = when {
-                hasUp && hasDown -> R.drawable.ic_stat_active
-                hasUp -> R.drawable.ic_stat_upload
-                hasDown -> R.drawable.ic_stat_download
-                else -> R.drawable.ic_stat_idle
-            }
+            val iconRes = resolveStatusIcon(uplink, downlink)
+            lastIconRes = iconRes
             mBuilder?.setSmallIcon(iconRes)
             mBuilder?.setStyle(NotificationCompat.BigTextStyle().bigText(contentText))
             mBuilder?.setContentText(contentText)
+            getNotificationManager()?.notify(NOTIFICATION_ID, mBuilder?.build())
+        }
+    }
+
+    private fun updateNotificationIcon(iconRes: Int) {
+        if (mBuilder != null && iconRes != lastIconRes) {
+            lastIconRes = iconRes
+            mBuilder?.setSmallIcon(iconRes)
             getNotificationManager()?.notify(NOTIFICATION_ID, mBuilder?.build())
         }
     }
@@ -313,13 +348,25 @@ object NotificationManager {
         val queryTime = System.currentTimeMillis()
         val sinceLastQueryIn = (queryTime - lastQueryTime)
 
-        // If the query interval is too short, skip this round to avoid excessive CPU usage
-        if (sinceLastQueryIn < QUERY_INTERVAL_MS) {
-            LogUtil.w(AppConfig.TAG, "Query interval too short: ${sinceLastQueryIn}ms, skipping")
-            lastQueryTime = queryTime
+        // Guard against tiny intervals (e.g. duplicate wakeups)
+        if (sinceLastQueryIn < MIN_QUERY_ELAPSED_MS) {
             return lastZeroSpeed
         }
         val sinceLastQueryInSeconds = sinceLastQueryIn / 1000.0
+
+        val curRx = readUidRxBytes()
+        val curTx = readUidTxBytes()
+        val uidDownlink = if (lastUidRx >= 0L) (curRx - lastUidRx).coerceAtLeast(0L) else 0L
+        val uidUplink = if (lastUidTx >= 0L) (curTx - lastUidTx).coerceAtLeast(0L) else 0L
+        lastUidRx = curRx
+        lastUidTx = curTx
+        lastQueryTime = queryTime
+
+        val speedTextEnabled = MmkvManager.decodeSettingsBool(AppConfig.PREF_SPEED_ENABLED) == true
+        if (!speedTextEnabled) {
+            updateNotificationIcon(resolveStatusIcon(uidUplink, uidDownlink))
+            return uidUplink < NOTIFICATION_ICON_THRESHOLD && uidDownlink < NOTIFICATION_ICON_THRESHOLD
+        }
 
         var proxyUplink = 0L
         var proxyDownlink = 0L
@@ -345,10 +392,13 @@ object NotificationManager {
             }
         }
 
-        val totalUplink = proxyUplink + directUplink
-        val totalDownlink = proxyDownlink + directDownlink
-        val zeroSpeed = totalUplink < NOTIFICATION_ICON_THRESHOLD && totalDownlink < NOTIFICATION_ICON_THRESHOLD
-        if (!zeroSpeed || !lastZeroSpeed) {
+        val xrayUplink = proxyUplink + directUplink
+        val xrayDownlink = proxyDownlink + directDownlink
+        val iconUplink = maxOf(xrayUplink, uidUplink)
+        val iconDownlink = maxOf(xrayDownlink, uidDownlink)
+        val zeroSpeed = iconUplink < NOTIFICATION_ICON_THRESHOLD && iconDownlink < NOTIFICATION_ICON_THRESHOLD
+        val iconChanged = resolveStatusIcon(iconUplink, iconDownlink) != lastIconRes
+        if (!zeroSpeed || !lastZeroSpeed || iconChanged) {
             val text = StringBuilder()
             appendSpeedString(
                 text, AppConfig.TAG_PROXY,
@@ -361,9 +411,8 @@ object NotificationManager {
                 directUplink / sinceLastQueryInSeconds,
                 directDownlink / sinceLastQueryInSeconds
             )
-            updateNotification(text.toString(), totalUplink, totalDownlink)
+            updateNotification(text.toString(), iconUplink, iconDownlink)
         }
-        lastQueryTime = queryTime
         return zeroSpeed
     }
 

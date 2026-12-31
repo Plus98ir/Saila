@@ -9,13 +9,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
@@ -24,7 +23,8 @@ import kotlin.math.max
 /**
  * Saila's backdrop behind every screen: dynamic accent-tinted flowing silk wave ribbons and soft
  * corner glows that automatically match the user's chosen accent color across Glass, Nexus, Black,
- * and White looks. Plain canvas paths & gradients (no blur) so scrolling stays 60/120 fps.
+ * and White looks. Paths and brushes are built once per size/theme via drawWithCache so repaints
+ * never allocate.
  */
 @Composable
 fun SailaBackground(
@@ -41,54 +41,89 @@ fun SailaBackground(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .drawBehind {
-                val r = max(size.width, size.height)
-                fun glow(color: Color, alpha: Float, x: Float, y: Float, radius: Float) = drawRect(
+            .drawWithCache {
+                val w = size.width
+                val h = size.height
+                val r = max(w, h).coerceAtLeast(1f)
+
+                fun glowBrush(color: Color, alpha: Float, x: Float, y: Float, radius: Float) =
                     Brush.radialGradient(
                         colors = listOf(color.copy(alpha = alpha), color.copy(alpha = 0f)),
-                        center = Offset(size.width * x, size.height * y),
+                        center = Offset(w * x, h * y),
                         radius = r * radius
                     )
-                )
+
+                val bgColor: Color
+                val waveIntensity: Float
+                val glows: List<Brush>
+                val drawGrid: Boolean
+
                 when (style) {
                     SailaStyle.Glass -> {
                         val k = if (dark) 1f else 0.30f
-                        drawRect(if (dark) Color(0xFF07070A) else Color(0xFFF3F5FA))
-                        drawSilkWaves(accent, deep, bright, k)
-                        glow(accent, 0.32f * k, 0.04f, 0.06f, 0.50f)
-                        glow(deep, 0.28f * k, 0.96f, 0.36f, 0.48f)
-                        glow(deep, 0.24f * k, 0.06f, 0.92f, 0.46f)
-                        glow(accent, 0.26f * k, 0.96f, 0.94f, 0.46f)
+                        bgColor = if (dark) Color(0xFF07070A) else Color(0xFFF3F5FA)
+                        waveIntensity = k
+                        glows = listOf(
+                            glowBrush(accent, 0.32f * k, 0.04f, 0.06f, 0.50f),
+                            glowBrush(deep, 0.28f * k, 0.96f, 0.36f, 0.48f),
+                            glowBrush(deep, 0.24f * k, 0.06f, 0.92f, 0.46f),
+                            glowBrush(accent, 0.26f * k, 0.96f, 0.94f, 0.46f),
+                        )
+                        drawGrid = false
                     }
 
                     SailaStyle.Nexus -> {
-                        drawRect(Color(0xFF07070C))
-                        drawSilkWaves(accent, deep, bright, 0.88f)
-                        glow(accent, 0.28f, 0.05f, 0.06f, 0.48f)
-                        glow(deep, 0.25f, 0.95f, 0.35f, 0.46f)
-                        glow(deep, 0.22f, 0.94f, 0.94f, 0.44f)
-                        val line = Color.White.copy(alpha = 0.035f)
-                        var x = 0f
-                        while (x < size.width) {
-                            drawLine(line, Offset(x, 0f), Offset(x, size.height), 1f); x += gridStep
-                        }
-                        var y = 0f
-                        while (y < size.height) {
-                            drawLine(line, Offset(0f, y), Offset(size.width, y), 1f); y += gridStep
-                        }
+                        bgColor = Color(0xFF07070C)
+                        waveIntensity = 0.88f
+                        glows = listOf(
+                            glowBrush(accent, 0.28f, 0.05f, 0.06f, 0.48f),
+                            glowBrush(deep, 0.25f, 0.95f, 0.35f, 0.46f),
+                            glowBrush(deep, 0.22f, 0.94f, 0.94f, 0.44f),
+                        )
+                        drawGrid = true
                     }
 
                     SailaStyle.Black -> {
-                        drawRect(Color(0xFF000000))
-                        drawSilkWaves(accent, deep, bright, 0.32f)
-                        glow(accent, 0.12f, 0.5f, 0.25f, 0.50f)
+                        bgColor = Color(0xFF000000)
+                        waveIntensity = 0.32f
+                        glows = listOf(glowBrush(accent, 0.12f, 0.5f, 0.25f, 0.50f))
+                        drawGrid = false
                     }
 
                     SailaStyle.White -> {
-                        drawRect(Color(0xFFF5F7FB))
-                        drawSilkWaves(accent, deep, bright, 0.22f)
-                        glow(accent, 0.10f, 0.08f, 0.08f, 0.52f)
-                        glow(accent, 0.08f, 0.92f, 0.92f, 0.52f)
+                        bgColor = Color(0xFFF5F7FB)
+                        waveIntensity = 0.22f
+                        glows = listOf(
+                            glowBrush(accent, 0.10f, 0.08f, 0.08f, 0.52f),
+                            glowBrush(accent, 0.08f, 0.92f, 0.92f, 0.52f),
+                        )
+                        drawGrid = false
+                    }
+                }
+
+                val waves = buildSilkWaves(w, h, accent, deep, bright, waveIntensity)
+                val gridColor = Color.White.copy(alpha = 0.035f)
+
+                onDrawBehind {
+                    drawRect(bgColor)
+                    for (i in waves.indices) {
+                        val (path, brush) = waves[i]
+                        drawPath(path, brush)
+                    }
+                    for (i in glows.indices) {
+                        drawRect(glows[i])
+                    }
+                    if (drawGrid) {
+                        var x = 0f
+                        while (x < size.width) {
+                            drawLine(gridColor, Offset(x, 0f), Offset(x, size.height), 1f)
+                            x += gridStep
+                        }
+                        var y = 0f
+                        while (y < size.height) {
+                            drawLine(gridColor, Offset(0f, y), Offset(size.width, y), 1f)
+                            y += gridStep
+                        }
                     }
                 }
             },
@@ -96,10 +131,15 @@ fun SailaBackground(
     )
 }
 
-/** Layered, smoothly feathered translucent silk-wave ribbons along the screen edges in the active accent hue. */
-private fun DrawScope.drawSilkWaves(accent: Color, deep: Color, bright: Color, intensity: Float) {
-    val w = size.width
-    val h = size.height
+/** Pre-builds layered, smoothly feathered translucent silk-wave ribbons along the screen edges. */
+private fun buildSilkWaves(
+    w: Float,
+    h: Float,
+    accent: Color,
+    deep: Color,
+    bright: Color,
+    intensity: Float,
+): List<Pair<Path, Brush>> {
     fun a(v: Float) = (v * intensity).coerceIn(0f, 1f)
 
     // Top-left sweeping wave
@@ -109,17 +149,14 @@ private fun DrawScope.drawSilkWaves(accent: Color, deep: Color, bright: Color, i
         cubicTo(w * 0.28f, h * 0.12f, w * 0.16f, h * 0.22f, -20f, h * 0.28f)
         close()
     }
-    drawPath(
-        topLeft,
-        Brush.linearGradient(
-            colorStops = arrayOf(
-                0f to accent.copy(alpha = a(0.42f)),
-                0.55f to deep.copy(alpha = a(0.18f)),
-                1f to deep.copy(alpha = 0f)
-            ),
-            start = Offset(0f, 0f),
-            end = Offset(w * 0.45f, h * 0.26f)
-        )
+    val topLeftBrush = Brush.linearGradient(
+        colorStops = arrayOf(
+            0f to accent.copy(alpha = a(0.42f)),
+            0.55f to deep.copy(alpha = a(0.18f)),
+            1f to deep.copy(alpha = 0f)
+        ),
+        start = Offset(0f, 0f),
+        end = Offset(w * 0.45f, h * 0.26f)
     )
 
     // Right-side outer silk wave
@@ -128,17 +165,14 @@ private fun DrawScope.drawSilkWaves(accent: Color, deep: Color, bright: Color, i
         cubicTo(w * 0.68f, h * 0.20f, w * 0.74f, h * 0.44f, w + 20f, h * 0.60f)
         close()
     }
-    drawPath(
-        rightWave,
-        Brush.linearGradient(
-            colorStops = arrayOf(
-                0f to accent.copy(alpha = a(0.44f)),
-                0.52f to deep.copy(alpha = a(0.20f)),
-                1f to deep.copy(alpha = 0f)
-            ),
-            start = Offset(w, h * 0.25f),
-            end = Offset(w * 0.68f, h * 0.45f)
-        )
+    val rightWaveBrush = Brush.linearGradient(
+        colorStops = arrayOf(
+            0f to accent.copy(alpha = a(0.44f)),
+            0.52f to deep.copy(alpha = a(0.20f)),
+            1f to deep.copy(alpha = 0f)
+        ),
+        start = Offset(w, h * 0.25f),
+        end = Offset(w * 0.68f, h * 0.45f)
     )
 
     // Right-side inner luminous fold
@@ -147,13 +181,10 @@ private fun DrawScope.drawSilkWaves(accent: Color, deep: Color, bright: Color, i
         cubicTo(w * 0.80f, h * 0.27f, w * 0.84f, h * 0.42f, w + 20f, h * 0.52f)
         close()
     }
-    drawPath(
-        rightFold,
-        Brush.linearGradient(
-            colors = listOf(bright.copy(alpha = a(0.30f)), accent.copy(alpha = 0f)),
-            start = Offset(w, h * 0.22f),
-            end = Offset(w * 0.78f, h * 0.46f)
-        )
+    val rightFoldBrush = Brush.linearGradient(
+        colors = listOf(bright.copy(alpha = a(0.30f)), accent.copy(alpha = 0f)),
+        start = Offset(w, h * 0.22f),
+        end = Offset(w * 0.78f, h * 0.46f)
     )
 
     // Mid-left soft silk swell
@@ -162,17 +193,14 @@ private fun DrawScope.drawSilkWaves(accent: Color, deep: Color, bright: Color, i
         cubicTo(w * 0.22f, h * 0.48f, w * 0.15f, h * 0.66f, -20f, h * 0.78f)
         close()
     }
-    drawPath(
-        leftSwell,
-        Brush.linearGradient(
-            colorStops = arrayOf(
-                0f to deep.copy(alpha = a(0.36f)),
-                0.5f to accent.copy(alpha = a(0.14f)),
-                1f to accent.copy(alpha = 0f)
-            ),
-            start = Offset(0f, h * 0.48f),
-            end = Offset(w * 0.24f, h * 0.60f)
-        )
+    val leftSwellBrush = Brush.linearGradient(
+        colorStops = arrayOf(
+            0f to deep.copy(alpha = a(0.36f)),
+            0.5f to accent.copy(alpha = a(0.14f)),
+            1f to accent.copy(alpha = 0f)
+        ),
+        start = Offset(0f, h * 0.48f),
+        end = Offset(w * 0.24f, h * 0.60f)
     )
 
     // Bottom-left silk ribbon
@@ -182,17 +210,14 @@ private fun DrawScope.drawSilkWaves(accent: Color, deep: Color, bright: Color, i
         lineTo(-20f, h + 20f)
         close()
     }
-    drawPath(
-        botLeft,
-        Brush.linearGradient(
-            colorStops = arrayOf(
-                0f to accent.copy(alpha = a(0.40f)),
-                0.55f to deep.copy(alpha = a(0.15f)),
-                1f to deep.copy(alpha = 0f)
-            ),
-            start = Offset(0f, h),
-            end = Offset(w * 0.40f, h * 0.78f)
-        )
+    val botLeftBrush = Brush.linearGradient(
+        colorStops = arrayOf(
+            0f to accent.copy(alpha = a(0.40f)),
+            0.55f to deep.copy(alpha = a(0.15f)),
+            1f to deep.copy(alpha = 0f)
+        ),
+        start = Offset(0f, h),
+        end = Offset(w * 0.40f, h * 0.78f)
     )
 
     // Bottom-right silk ribbon
@@ -202,17 +227,23 @@ private fun DrawScope.drawSilkWaves(accent: Color, deep: Color, bright: Color, i
         lineTo(w + 20f, h + 20f)
         close()
     }
-    drawPath(
-        botRight,
-        Brush.linearGradient(
-            colorStops = arrayOf(
-                0f to accent.copy(alpha = a(0.44f)),
-                0.55f to deep.copy(alpha = a(0.18f)),
-                1f to deep.copy(alpha = 0f)
-            ),
-            start = Offset(w, h),
-            end = Offset(w * 0.60f, h * 0.76f)
-        )
+    val botRightBrush = Brush.linearGradient(
+        colorStops = arrayOf(
+            0f to accent.copy(alpha = a(0.44f)),
+            0.55f to deep.copy(alpha = a(0.18f)),
+            1f to deep.copy(alpha = 0f)
+        ),
+        start = Offset(w, h),
+        end = Offset(w * 0.60f, h * 0.76f)
+    )
+
+    return listOf(
+        topLeft to topLeftBrush,
+        rightWave to rightWaveBrush,
+        rightFold to rightFoldBrush,
+        leftSwell to leftSwellBrush,
+        botLeft to botLeftBrush,
+        botRight to botRightBrush,
     )
 }
 

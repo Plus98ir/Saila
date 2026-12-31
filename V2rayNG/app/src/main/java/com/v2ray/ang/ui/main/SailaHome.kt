@@ -54,6 +54,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -62,8 +63,12 @@ import androidx.compose.ui.graphics.PointMode
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -145,13 +150,16 @@ internal fun SailaHome(
     val pingMs = (status as? MainStatus.ConnectionTest)?.result?.delayMillis?.takeIf { it >= 0 }
         ?: rows.firstOrNull { it.guid == uiState.selectedGuid }?.testDelayMillis?.takeIf { !isRunning && it > 0 }
 
-    LaunchedEffect(isRunning) {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(isRunning, lifecycleOwner) {
         if (!isRunning) return@LaunchedEffect
-        delay(1500)
-        onAction(MainAction.TestCurrentServer)
-        while (true) {
-            delay(5000)
-            onRefreshSelected()
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            delay(1500)
+            onAction(MainAction.TestCurrentServer)
+            while (true) {
+                delay(5000)
+                onRefreshSelected()
+            }
         }
     }
 
@@ -167,53 +175,10 @@ internal fun SailaHome(
         }
     }
 
-    // Live download/upload speed + rolling sparkline samples while connected
-    var downBps by remember { mutableLongStateOf(0L) }
-    var upBps by remember { mutableLongStateOf(0L) }
-    val trafficSamples = remember { mutableStateListOf<Float>() }
-    LaunchedEffect(isRunning) {
-        if (!isRunning) {
-            downBps = 0L
-            upBps = 0L
-            trafficSamples.clear()
-            return@LaunchedEffect
-        }
-        val uid = Process.myUid()
-        fun readRx(): Long {
-            val u = TrafficStats.getUidRxBytes(uid)
-            return if (u != TrafficStats.UNSUPPORTED.toLong()) u else TrafficStats.getTotalRxBytes().coerceAtLeast(0L)
-        }
-        fun readTx(): Long {
-            val u = TrafficStats.getUidTxBytes(uid)
-            return if (u != TrafficStats.UNSUPPORTED.toLong()) u else TrafficStats.getTotalTxBytes().coerceAtLeast(0L)
-        }
-        var prevRx = readRx()
-        var prevTx = readTx()
-        var prevTime = System.currentTimeMillis()
-        while (true) {
-            delay(1000)
-            val now = System.currentTimeMillis()
-            val curRx = readRx()
-            val curTx = readTx()
-            val dtSec = ((now - prevTime).coerceAtLeast(250L)) / 1000.0
-            val dRx = ((curRx - prevRx).coerceAtLeast(0L) / dtSec).toLong()
-            val dTx = ((curTx - prevTx).coerceAtLeast(0L) / dtSec).toLong()
-            prevRx = curRx
-            prevTx = curTx
-            prevTime = now
-            downBps = dRx
-            upBps = dTx
-            if (trafficSamples.size >= TRAFFIC_POINTS) {
-                trafficSamples.removeAt(0)
-            }
-            trafficSamples.add((dRx + dTx).toFloat())
-        }
-    }
-
     val group = uiState.groups.firstOrNull { it.id == uiState.selectedGroupId }
     val usage = group?.usageInfo ?: uiState.groups.firstNotNullOfOrNull { it.usageInfo }
     val network = rememberNetworkName(isRunning)
-    val healthy = rows.count { it.testDelayMillis > 0L }
+    val healthy = remember(rows) { rows.count { it.testDelayMillis > 0L } }
     val autoSwitch = remember(isRunning, uiState.selectedGuid) { AutoSwitchManager.isEnabled() }
     val reserveName = remember(isRunning, uiState.selectedGuid) {
         MmkvManager.decodeSettingsString(AppConfig.PREF_RESERVE_SERVER)
@@ -264,12 +229,7 @@ internal fun SailaHome(
                     onTest = { if (isRunning) onAction(MainAction.TestCurrentServer) }
                 )
                 Spacer(Modifier.height(8.dp))
-                LiveTrafficCard(
-                    isRunning = isRunning,
-                    downBps = downBps,
-                    upBps = upBps,
-                    samples = trafficSamples
-                )
+                LiveTrafficCard(isRunning = isRunning)
                 Spacer(Modifier.height(8.dp))
                 ServerCard(
                     profile = profile,
@@ -605,16 +565,64 @@ private fun TileLabel(text: String) {
     )
 }
 
-/** Live Traffic glass card with live down/up speeds and real-time accent sparkline waveform. */
+/**
+ * Live Traffic glass card with live down/up speeds and real-time accent sparkline waveform.
+ * Owns its own 1-second polling state and pauses automatically when the app is backgrounded
+ * so ticks never recompose the rest of SailaHome or run while minimized.
+ */
 @Composable
 private fun LiveTrafficCard(
     isRunning: Boolean,
-    downBps: Long,
-    upBps: Long,
-    samples: List<Float>,
 ) {
     val accent = MaterialTheme.colorScheme.primary
     val dark = LocalDarkTheme.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    var downBps by remember { mutableLongStateOf(0L) }
+    var upBps by remember { mutableLongStateOf(0L) }
+    val samples = remember { mutableStateListOf<Float>() }
+
+    LaunchedEffect(isRunning, lifecycleOwner) {
+        if (!isRunning) {
+            downBps = 0L
+            upBps = 0L
+            samples.clear()
+            return@LaunchedEffect
+        }
+        val uid = Process.myUid()
+        fun readRx(): Long {
+            val u = TrafficStats.getUidRxBytes(uid)
+            return if (u != TrafficStats.UNSUPPORTED.toLong()) u else TrafficStats.getTotalRxBytes().coerceAtLeast(0L)
+        }
+        fun readTx(): Long {
+            val u = TrafficStats.getUidTxBytes(uid)
+            return if (u != TrafficStats.UNSUPPORTED.toLong()) u else TrafficStats.getTotalTxBytes().coerceAtLeast(0L)
+        }
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            var prevRx = readRx()
+            var prevTx = readTx()
+            var prevTime = System.currentTimeMillis()
+            while (true) {
+                delay(1000)
+                val now = System.currentTimeMillis()
+                val curRx = readRx()
+                val curTx = readTx()
+                val dtSec = ((now - prevTime).coerceAtLeast(250L)) / 1000.0
+                val dRx = ((curRx - prevRx).coerceAtLeast(0L) / dtSec).toLong()
+                val dTx = ((curTx - prevTx).coerceAtLeast(0L) / dtSec).toLong()
+                prevRx = curRx
+                prevTx = curTx
+                prevTime = now
+                downBps = dRx
+                upBps = dTx
+                if (samples.size >= TRAFFIC_POINTS) {
+                    samples.removeAt(0)
+                }
+                samples.add((dRx + dTx).toFloat())
+            }
+        }
+    }
+
     val downText = "↓ ${if (isRunning) downBps.toSpeedString() else "0 B/s"}"
     val upText = "↑ ${if (isRunning) upBps.toSpeedString() else "0 B/s"}"
 
@@ -688,6 +696,10 @@ private fun LiveTrafficWave(
     dark: Boolean,
     modifier: Modifier = Modifier,
 ) {
+    val linePath = remember { Path() }
+    val areaPath = remember { Path() }
+    val pts = remember { Array(TRAFFIC_POINTS) { Offset.Zero } }
+
     Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height
@@ -712,17 +724,17 @@ private fun LiveTrafficWave(
         val n = TRAFFIC_POINTS
         val stepX = w / (n - 1)
         val padZeros = n - samples.size
-        val pts = Array(n) { i ->
+        for (i in 0 until n) {
             val v = if (i < padZeros) 0f else samples[i - padZeros]
             val norm = sqrt((v / maxVal).coerceIn(0f, 1f))
-            Offset(i * stepX, baseY - norm * usableH)
+            pts[i] = Offset(i * stepX, baseY - norm * usableH)
         }
 
-        val linePath = Path().apply { moveTo(pts[0].x, pts[0].y) }
-        val areaPath = Path().apply {
-            moveTo(pts[0].x, baseY)
-            lineTo(pts[0].x, pts[0].y)
-        }
+        linePath.reset()
+        linePath.moveTo(pts[0].x, pts[0].y)
+        areaPath.reset()
+        areaPath.moveTo(pts[0].x, baseY)
+        areaPath.lineTo(pts[0].x, pts[0].y)
         for (i in 0 until n - 1) {
             val p0 = pts[(i - 1).coerceAtLeast(0)]
             val p1 = pts[i]
@@ -896,6 +908,8 @@ private fun AutoSwitchLine(text: String, on: Boolean, onClick: () -> Unit) {
 
 /**
  * Concentric dot-matrix halo + glowing double neon ring + accent sphere.
+ * Dot ring geometry is computed once per size/theme via drawWithCache and smoothly counter-rotated
+ * on GPU graphicsLayers — zero per-frame allocations, trig math, or recompositions.
  * Full vivid accent color even when disconnected (per Sadeq's preference).
  */
 @Composable
@@ -906,59 +920,57 @@ private fun Orb(size: Dp, isRunning: Boolean, onClick: () -> Unit) {
     val darkest = deeper(accent, 0.78f)
     val bright = lighter(accent, 0.22f)
 
+    // Seamless 360° / -180° loop (both are exact multiples of the 90° 4-lobe ring symmetry)
     val transition = rememberInfiniteTransition(label = "orb")
-    val phase by transition.animateFloat(
+    val angle = transition.animateFloat(
         initialValue = 0f,
-        targetValue = (2 * PI).toFloat(),
-        animationSpec = infiniteRepeatable(tween(if (isRunning) 8500 else 20000, easing = LinearEasing)),
-        label = "phase"
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(if (isRunning) 45000 else 110000, easing = LinearEasing)),
+        label = "angle"
     )
 
     Box(Modifier.size(size), contentAlignment = Alignment.Center) {
-        // Concentric radial dot matrix + soft ambient bloom
-        Canvas(Modifier.fillMaxSize()) {
-            val c = Offset(this.size.width / 2f, this.size.height / 2f)
-            val maxR = min(this.size.width, this.size.height) / 2f
-
-            // Ambient radial glow behind the rings
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colorStops = arrayOf(
-                        0.32f to accent.copy(alpha = if (dark) 0.42f else 0.22f),
-                        0.68f to accent.copy(alpha = if (dark) 0.14f else 0.08f),
-                        1.0f to Color.Transparent
-                    ),
-                    center = c,
-                    radius = maxR
-                ),
-                radius = maxR,
-                center = c
-            )
-
-            val rings = 9
-            val dots = 64
-            val points = ArrayList<Offset>(dots)
-            for (i in 0 until rings) {
-                val t = i / (rings - 1f)
-                val base = maxR * (0.64f + 0.34f * t)
-                val angleOffset = (if (i % 2 == 0) 0f else (PI / dots).toFloat()) + phase * (0.12f - t * 0.04f)
-                points.clear()
-                for (j in 0 until dots) {
-                    val a = (2.0 * PI * j / dots).toFloat() + angleOffset
-                    val pulse = 1f + 0.018f * sin(4f * a + phase * 1.4f - i * 0.45f)
-                    val r = base * pulse
-                    points.add(Offset(c.x + r * cos(a), c.y + r * sin(a)))
+        // Static cached ambient bloom behind the rings
+        Spacer(
+            Modifier
+                .fillMaxSize()
+                .drawWithCache {
+                    val c = Offset(this.size.width / 2f, this.size.height / 2f)
+                    val maxR = min(this.size.width, this.size.height) / 2f
+                    val bloom = Brush.radialGradient(
+                        colorStops = arrayOf(
+                            0.32f to accent.copy(alpha = if (dark) 0.42f else 0.22f),
+                            0.68f to accent.copy(alpha = if (dark) 0.14f else 0.08f),
+                            1.0f to Color.Transparent
+                        ),
+                        center = c,
+                        radius = maxR.coerceAtLeast(1f)
+                    )
+                    onDrawBehind {
+                        drawCircle(brush = bloom, radius = maxR, center = c)
+                    }
                 }
-                val maxA = if (dark) 0.96f else 0.78f
-                drawPoints(
-                    points = points,
-                    pointMode = PointMode.Points,
-                    color = accent.copy(alpha = ((1f - t * 0.80f) * maxA).coerceIn(0.08f, 1f)),
-                    strokeWidth = (4.2f - 1.9f * t) * density / 2.5f,
-                    cap = StrokeCap.Round
-                )
-            }
-        }
+        )
+
+        // Even concentric dot rings — precomputed once, rotated purely on GPU graphicsLayer
+        OrbDotRingLayer(
+            evenLayer = true,
+            accent = accent,
+            dark = dark,
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer { rotationZ = angle.value }
+        )
+
+        // Odd concentric dot rings — gentle counter-rotation on GPU graphicsLayer
+        OrbDotRingLayer(
+            evenLayer = false,
+            accent = accent,
+            dark = dark,
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer { rotationZ = -angle.value * 0.5f }
+        )
 
         // Outer neon ring halo
         Box(
@@ -1071,18 +1083,73 @@ private fun Orb(size: Dp, isRunning: Boolean, onClick: () -> Unit) {
     }
 }
 
+/** Pre-computed concentric dot ring layer drawn once per size/accent via drawWithCache. */
+@Composable
+private fun OrbDotRingLayer(
+    evenLayer: Boolean,
+    accent: Color,
+    dark: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    Spacer(
+        modifier = modifier.drawWithCache {
+            val c = Offset(size.width / 2f, size.height / 2f)
+            val maxR = min(size.width, size.height) / 2f
+            val rings = 9
+            val dots = 64
+            val maxA = if (dark) 0.96f else 0.78f
+            val cachedRings = buildList {
+                for (i in 0 until rings) {
+                    if ((i % 2 == 0) != evenLayer) continue
+                    val t = i / (rings - 1f)
+                    val base = maxR * (0.64f + 0.34f * t)
+                    val angleOffset = if (i % 2 == 0) 0f else (PI / dots).toFloat()
+                    val pts = List(dots) { j ->
+                        val a = (2.0 * PI * j / dots).toFloat() + angleOffset
+                        val pulse = 1f + 0.018f * sin(4f * a - i * 0.45f)
+                        val r = base * pulse
+                        Offset(c.x + r * cos(a), c.y + r * sin(a))
+                    }
+                    val color = accent.copy(alpha = ((1f - t * 0.80f) * maxA).coerceIn(0.08f, 1f))
+                    val stroke = (4.2f - 1.9f * t) * density / 2.5f
+                    add(Triple(pts, color, stroke))
+                }
+            }
+            onDrawBehind {
+                for (k in cachedRings.indices) {
+                    val (pts, color, stroke) = cachedRings[k]
+                    drawPoints(
+                        points = pts,
+                        pointMode = PointMode.Points,
+                        color = color,
+                        strokeWidth = stroke,
+                        cap = StrokeCap.Round
+                    )
+                }
+            }
+        }
+    )
+}
+
 /** hh:mm:ss since the service connected (stored by the service, so it survives reopening the app). */
 @Composable
 private fun ConnectionTimer(fontSize: TextUnit) {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var since by remember {
+        mutableLongStateOf(MmkvManager.decodeSettingsLong(AppConfig.PREF_CONNECTED_SINCE, 0L))
+    }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            now = System.currentTimeMillis()
-            delay(1000)
+    LaunchedEffect(lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            since = MmkvManager.decodeSettingsLong(AppConfig.PREF_CONNECTED_SINCE, 0L)
+            while (true) {
+                now = System.currentTimeMillis()
+                delay(1000)
+            }
         }
     }
-    val since = MmkvManager.decodeSettingsLong(AppConfig.PREF_CONNECTED_SINCE, 0L).takeIf { it > 0L } ?: now
-    val s = ((now - since) / 1000).coerceAtLeast(0)
+    val base = since.takeIf { it > 0L } ?: now
+    val s = ((now - base) / 1000).coerceAtLeast(0)
     Text(
         text = "%02d:%02d:%02d".format(s / 3600, (s % 3600) / 60, s % 60),
         color = Color.White,

@@ -14,6 +14,8 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -33,8 +35,10 @@ object AutoSwitchManager {
     private const val RESERVE_REFRESH_TICKS = 30
     private const val CANDIDATE_TIMEOUT_MS = 10_000L
     private const val MAX_CANDIDATES = 24
+    private const val MAX_CONCURRENT_TESTS = 4
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val testSemaphore = Semaphore(MAX_CONCURRENT_TESTS)
 
     @Volatile
     private var autoReserve: String? = null
@@ -115,8 +119,10 @@ object AutoSwitchManager {
         val results = withContext(Dispatchers.IO) {
             candidates.map { guid ->
                 async {
-                    val delay = withTimeoutOrNull(CANDIDATE_TIMEOUT_MS) { testServer(service, guid) } ?: -1L
-                    guid to delay
+                    testSemaphore.withPermit {
+                        val delay = withTimeoutOrNull(CANDIDATE_TIMEOUT_MS) { testServer(service, guid) } ?: -1L
+                        guid to delay
+                    }
                 }
             }.awaitAll()
         }

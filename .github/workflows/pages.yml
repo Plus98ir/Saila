@@ -32,13 +32,14 @@ jobs:
         run: |
           cp -r docs _site
           mkdir -p _site/dl
-          # Windows zip from the "latest" release (betas are pre-releases and stay on GitHub only)
-          gh release download -R "$GITHUB_REPOSITORY" -p "Saila-windows-64.zip" -D _site/dl
+          # Windows zip from the newest non-pre release that carries it (Android-only releases may omit it)
+          wintag=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=30" -q '[.[] | select((.prerelease or .draft) | not) | select(any(.assets[]; .name == "Saila-windows-64.zip"))][0].tag_name')
+          gh release download "$wintag" -R "$GITHUB_REPOSITORY" -p "Saila-windows-64.zip" -D _site/dl
           tag=$(gh release view -R "$GITHUB_REPOSITORY" --json tagName -q .tagName)
           # APKs from the newest non-pre release that has them: a Windows-only release carries none
           apktag=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=30" -q '[.[] | select((.prerelease or .draft) | not) | select(any(.assets[]; .name | endswith(".apk")))][0].tag_name')
           gh release download "$apktag" -R "$GITHUB_REPOSITORY" -p "*.apk" -D _site/dl
-          (cd _site/dl && ls) | jq -R . | jq -s --arg tag "$tag" --arg apkTag "$apktag" '{tag: $tag, apkTag: $apkTag, files: .}' > files.json
+          (cd _site/dl && ls) | jq -R . | jq -s --arg tag "$tag" --arg apkTag "$apktag" --arg winTag "$wintag" '{tag: $tag, apkTag: $apkTag, winTag: $winTag, files: .}' > files.json
           mv files.json _site/dl/
           cat _site/dl/files.json
           test -s _site/dl/Saila-windows-64.zip
